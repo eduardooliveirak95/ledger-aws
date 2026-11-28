@@ -21,3 +21,5 @@ crash.log
 crash.*.log
 .terraformrc
 terraform.rc
+# O zip do código das funções (gerado pelo Terraform a partir do backend/app.py).
+build/

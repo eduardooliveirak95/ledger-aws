@@ -50,6 +50,35 @@ jobs:
       - name: Check the AWS template
         run: cfn-lint template.yaml infra/github-oidc.yaml
 
+      # Instala o Terraform e o TFLint com versão fixa e o SHA256 confirmado antes de os usar (como as ações presas a
+      # um commit): um ficheiro trocado no site faz o passo falhar. Para atualizar: versão e SHA256 novos aqui (o SHA256 vem
+      # do terraform_<versão>_SHA256SUMS em releases.hashicorp.com e do checksums.txt da release do TFLint no GitHub).
+      - name: Install Terraform and TFLint
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -sSfL -o "$RUNNER_TEMP/terraform.zip" https://releases.hashicorp.com/terraform/1.17.2/terraform_1.17.2_linux_amd64.zip
+          echo "e6f16b2f0b137ee5729caa8c4e79a3bae4ee261acd198a1fcfa8584a6296605b  $RUNNER_TEMP/terraform.zip" | sha256sum -c -
+          curl -sSfL -o "$RUNNER_TEMP/tflint.zip" https://github.com/terraform-linters/tflint/releases/download/v0.66.0/tflint_linux_amd64.zip
+          echo "22be11cadc25cd02401e94c0ccc91aa63467debb8485c2a755d98f4c0a9d1e2e  $RUNNER_TEMP/tflint.zip" | sha256sum -c -
+          unzip -oq "$RUNNER_TEMP/terraform.zip" terraform -d "$RUNNER_TEMP/bin"
+          unzip -oq "$RUNNER_TEMP/tflint.zip" tflint -d "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      # O código Terraform (terraform/): o formato, a validação de cada pasta (sem credenciais da AWS nem o state: só lê
+      # o código e os providers fixos no .terraform.lock.hcl) e o TFLint com as regras recomendadas (terraform/.tflint.hcl)
+      - name: Check the Terraform code
+        env:
+          TF_IN_AUTOMATION: "1"
+          TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/terraform-plugins   # o provider da AWS só se descarrega uma vez
+        run: |
+          mkdir -p "$TF_PLUGIN_CACHE_DIR"
+          terraform fmt -check -recursive terraform
+          for dir in terraform/bootstrap terraform/envs/prod; do
+            terraform -chdir="$dir" init -backend=false -input=false -lockfile=readonly
+            terraform -chdir="$dir" validate
+          done
+          tflint --chdir=terraform --recursive --config="$PWD/terraform/.tflint.hcl"
+
       # Verifica a sintaxe de cada ficheiro JavaScript (não executa nada)
       - name: Check the JavaScript syntax
         run: for f in frontend/js/*.js; do node --check "$f"; done

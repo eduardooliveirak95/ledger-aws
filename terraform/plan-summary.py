@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Resumo de um plan do Terraform, sem valores: quantos recursos se importam, criam, mudam, apagam e substituem e, em cada
+mudança, só os nomes dos atributos (os valores podem ter ids e emails, e os logs do GitHub Actions são públicos).
+
+  terraform plan -out=tfplan
+  terraform show -json tfplan | python3 ../../plan-summary.py [--imports-only]
+
+Sai com erro (1) se o plan apaga ou substitui algum recurso. Com --imports-only, também se fizer alguma mudança real: só
+deixa passar as importações e as "mudanças" que só marcam um valor como sensitive (o Terraform mostra-as como update, com
+"The value is unchanged"). Só usa a biblioteca padrão do Python.
+"""
+import json
+import sys
+
+
+def has_unknown(value):
+    """No after_unknown, um atributo só se sabe no apply se tiver um true em algum lado ([false] ou {} não contam)."""
+    if isinstance(value, dict):
+        return any(has_unknown(v) for v in value.values())
+    if isinstance(value, list):
+        return any(has_unknown(v) for v in value)
+    return value is True
+
+
+def changed_attributes(before, after, unknown):
+    """Os atributos (do 1.º nível) com um valor diferente depois do plan, ou que só se sabem no apply."""
+    before, after, unknown = before or {}, after or {}, unknown or {}
+    names = set()
+    for key in set(before) | set(after) | set(unknown):
+        if before.get(key) != after.get(key) or has_unknown(unknown.get(key)):
+            names.add(key)
+    return sorted(names)
+
+
+def main():
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    imports_only = "--imports-only" in sys.argv[1:]
+    plan = json.load(open(args[0]) if args else sys.stdin)
+
+    imported, sensitive_only, created, updated, deleted, replaced = [], [], [], [], [], []
+    for rc in plan.get("resource_changes", []):
+        change, address = rc["change"], rc["address"]
+        actions = change["actions"]
+        if change.get("importing"):
+            imported.append(address)
+        if actions in (["no-op"], ["read"]):
+            continue
+        if actions == ["create"]:
+            created.append((address, []))
+        elif actions == ["delete"]:
+            deleted.append((address, []))
+        elif sorted(actions) == ["create", "delete"]:
+            paths = change.get("replace_paths") or []
+            replaced.append((address, sorted({str(p[0]) for p in paths if p})))
+        elif actions == ["update"]:
+            attrs = changed_attributes(change.get("before"), change.get("after"), change.get("after_unknown"))
+            (updated if attrs else sensitive_only).append((address, attrs))
+        else:
+            updated.append((address, ["(" + "/".join(actions) + ")"]))
+
+    print(f"Plan: {len(imported)} a importar · {len(created)} a criar · {len(updated)} a mudar · "
+          f"{len(deleted)} a apagar · {len(replaced)} a substituir")
+    if sensitive_only:
+        print(f"Só passam a sensitive (o valor fica igual): {len(sensitive_only)}")
+        for address, _ in sensitive_only:
+            print(f"  = {address}")
+    for title, sign, items in (("A criar", "+", created), ("A mudar", "~", updated),
+                               ("A apagar", "-", deleted), ("A substituir (apaga e cria de novo)", "-/+", replaced)):
+        if items:
+            print(f"{title}:")
+            for address, attrs in items:
+                print(f"  {sign} {address}" + (f": {', '.join(attrs)}" if attrs else ""))
+
+    if deleted or replaced:
+        print("ERRO: o plan apaga ou substitui recursos. Não aplicar.")
+        return 1
+    if imports_only and (created or updated):
+        print("ERRO: o plan não é só de importações (há recursos a criar ou a mudar).")
+        return 1
+    print("OK: só importações." if imports_only else "OK: nada é apagado nem substituído.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
