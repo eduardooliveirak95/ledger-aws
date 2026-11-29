@@ -46,10 +46,6 @@ jobs:
       - name: Backend tests
         run: pytest -q
 
-      # Valida o template CloudFormation da stack ledger-github (a role do deploy; erros de sintaxe, propriedades inválidas...)
-      - name: Check the AWS template
-        run: cfn-lint infra/github-oidc.yaml
-
       # Instala o Terraform e o TFLint com versão fixa e o SHA256 confirmado antes de os usar (como as ações presas a
       # um commit): um ficheiro trocado no site faz o passo falhar. Para atualizar: versão e SHA256 novos aqui (o SHA256 vem
       # do terraform_<versão>_SHA256SUMS em releases.hashicorp.com e do checksums.txt da release do TFLint no GitHub).
@@ -142,7 +138,7 @@ jobs:
           ROLE_ID: ${{ secrets.AWS_ROLE_ID }}
         run: if [ -n "$ROLE_ID" ]; then echo "::add-mask::$ROLE_ID"; fi
 
-      # Troca o token OIDC do GitHub por credenciais temporárias da role (stack ledger-github).
+      # Troca o token OIDC do GitHub por credenciais temporárias da role (terraform/bootstrap/github.tf).
       # O ARN vem de um secret: o GitHub esconde-o nos logs (aparece como ***).
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd   # v6.3.0
         with:
