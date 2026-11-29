@@ -14,12 +14,14 @@ set -euo pipefail
 EMAIL="${1:?Uso: ./make-admin.sh email@exemplo.com [--remover]}"
 REMOVE=false
 [ "${2:-}" = "--remover" ] && REMOVE=true
-STACK_NAME="${STACK_NAME:-ledger}"
 REGION="${REGION:-eu-west-1}"
 
-# Id da user pool do Cognito, lido dos outputs da stack
-POOL_ID=$(aws cloudformation describe-stacks --stack-name "$STACK_NAME" --region "$REGION" \
-  --query "Stacks[0].Outputs[?OutputKey=='UserPoolId'].OutputValue" --output text)
+# Id da user pool do Cognito, encontrada pelo nome (o do terraform/modules/auth)
+POOL_ID=$(aws cognito-idp list-user-pools --max-results 60 --region "$REGION" \
+  --query "UserPools[?Name=='ledger-users'].Id" --output text)
+if [ -z "$POOL_ID" ] || [ "$POOL_ID" = "None" ] || [[ "$POOL_ID" =~ [[:space:]] ]]; then
+  echo "Não encontrei exatamente uma user pool 'ledger-users' em $REGION." >&2; exit 1
+fi
 
 if [ "$REMOVE" = true ]; then
   aws cognito-idp admin-remove-user-from-group --user-pool-id "$POOL_ID" --username "$EMAIL" \

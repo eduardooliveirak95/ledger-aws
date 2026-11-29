@@ -41,10 +41,16 @@ jobs:
       # Nomes reais da função e do agendamento (gerados pelo CloudFormation), escondidos nos logs
       - name: Find the backup function
         run: |
-          res() { aws cloudformation describe-stack-resource --stack-name ledger --logical-resource-id "$1" \
-            --query StackResourceDetail.PhysicalResourceId --output text; }
-          FN=$(res DailyBackupFunction); SCHEDULE=$(res DailyBackupFunctionMidnight)
-          echo "::add-mask::$FN"; echo "::add-mask::$SCHEDULE"
+          # Pelo nome (o CloudFormation deu-lhe "ledger-DailyBackupFunction-<sufixo>", que o Terraform manteve) e o
+          # schedule pelo alvo (a função): têm de ser exatamente um de cada.
+          FN=$(aws lambda list-functions \
+            --query "Functions[?starts_with(FunctionName, 'ledger-DailyBackupFunction-')].FunctionName" --output text)
+          if [ -z "$FN" ] || [ "$FN" = "None" ] || [[ "$FN" =~ [[:space:]] ]]; then echo "::error::Não encontrei a função do backup"; exit 1; fi
+          echo "::add-mask::$FN"
+          ARN=$(aws lambda get-function --function-name "$FN" --query Configuration.FunctionArn --output text)
+          SCHEDULE=$(aws scheduler list-schedules --query "Schedules[?Target.Arn=='$ARN'].Name" --output text)
+          if [ -z "$SCHEDULE" ] || [ "$SCHEDULE" = "None" ] || [[ "$SCHEDULE" =~ [[:space:]] ]]; then echo "::error::Não encontrei o schedule do backup"; exit 1; fi
+          echo "::add-mask::$SCHEDULE"
           echo "FN=$FN" >> "$GITHUB_ENV"; echo "SCHEDULE=$SCHEDULE" >> "$GITHUB_ENV"
 
       - name: Check the midnight schedule

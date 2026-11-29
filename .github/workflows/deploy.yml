@@ -46,9 +46,9 @@ jobs:
       - name: Backend tests
         run: pytest -q
 
-      # Valida os templates CloudFormation (erros de sintaxe, propriedades inválidas...)
+      # Valida o template CloudFormation da stack ledger-github (a role do deploy; erros de sintaxe, propriedades inválidas...)
       - name: Check the AWS template
-        run: cfn-lint template.yaml infra/github-oidc.yaml
+        run: cfn-lint infra/github-oidc.yaml
 
       # Instala o Terraform e o TFLint com versão fixa e o SHA256 confirmado antes de os usar (como as ações presas a
       # um commit): um ficheiro trocado no site faz o passo falhar. Para atualizar: versão e SHA256 novos aqui (o SHA256 vem
@@ -102,6 +102,9 @@ jobs:
           node tests/app.e2e.cjs
 
   # ── 2.º trabalho: deploy (só se os testes passarem, e só em push para main) ──
+  # A infraestrutura é do Terraform (terraform/envs/prod): plan → resumo sem valores (falha se apagar ou substituir alguma
+  # coisa) → apply. Depois, o site (deploy.sh). Os logs são públicos: a saída do plan e do apply fica escondida (as linhas
+  # "Refreshing state... [id=…]" mostram o número da conta, o email e os nomes; o sensitive não as tapa).
   deploy:
     name: Deploy to AWS
     needs: test
@@ -110,14 +113,25 @@ jobs:
     permissions:
       contents: read
       id-token: write       # deixa o GitHub provar a sua identidade à AWS (OIDC, sem chaves guardadas)
+    # Com "shell: bash" explícito, o GitHub corre cada passo com -eo pipefail (sem ele, só -e): sem o pipefail, o erro do
+    # plan-summary.py no "terraform show | python3 … | tee" perdia-se (contava o do tee) e o apply corria na mesma.
+    defaults:
+      run:
+        shell: bash
+    env:
+      TF_IN_AUTOMATION: "1"
+      TF_INPUT: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
 
-      # Instala o AWS SAM CLI
-      - uses: aws-actions/setup-sam@89ddb14d60e682855e3fea4be85b3c56485de310   # v3
-        with:
-          use-installer: true
-          version: 1.169.0          # SAM CLI com versão fixa (corre com a role de deploy): atualizar junto com as ações
+      # O mesmo Terraform do trabalho dos testes, com o SHA256 confirmado
+      - name: Install Terraform
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -sSfL -o "$RUNNER_TEMP/terraform.zip" https://releases.hashicorp.com/terraform/1.17.2/terraform_1.17.2_linux_amd64.zip
+          echo "e6f16b2f0b137ee5729caa8c4e79a3bae4ee261acd198a1fcfa8584a6296605b  $RUNNER_TEMP/terraform.zip" | sha256sum -c -
+          unzip -oq "$RUNNER_TEMP/terraform.zip" terraform -d "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       # O passo seguinte escreve nos logs "Authenticated as assumedRoleId <id da role>:GitHubActions",
       # e desse id (AROA...) dá para tirar o número da conta. O id fica no secret AWS_ROLE_ID e o
@@ -128,18 +142,49 @@ jobs:
         run: if [ -n "$ROLE_ID" ]; then echo "::add-mask::$ROLE_ID"; fi
 
       # Troca o token OIDC do GitHub por credenciais temporárias da role (stack ledger-github).
-      # O ARN e o email vêm de secrets: o GitHub esconde-os nos logs (aparecem como ***).
+      # O ARN vem de um secret: o GitHub esconde-o nos logs (aparece como ***).
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd   # v6.3.0
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: eu-west-1
           mask-aws-account-id: true   # esconde o número da conta AWS nos logs
 
-      # O mesmo script que se pode correr à mão: sam deploy + enviar o site + limpar a cache
-      - name: Deploy backend + website
-        run: bash deploy.sh "${{ secrets.ALERT_EMAIL }}"
+      # Os valores de produção (a conta, o email, a capacidade da tabela, o limite dos custos e os nomes dos recursos)
+      # vêm do secret TF_PROD_TFVARS (o prod.auto.tfvars.json), e o bucket do state tem o número da conta: nada disto
+      # está no repositório. O email e os nomes dos recursos ficam escondidos (***) nos passos seguintes.
+      - name: Write the production values
+        working-directory: terraform/envs/prod
+        env:
+          TFVARS: ${{ secrets.TF_PROD_TFVARS }}
+        run: |
+          [ -n "$TFVARS" ] || { echo "::error::Falta o secret TF_PROD_TFVARS"; exit 1; }
+          umask 077
+          printf '%s' "$TFVARS" > prod.auto.tfvars.json
+          jq -r '.alert_email, .physical_ids[]' prod.auto.tfvars.json | while read -r v; do echo "::add-mask::$v"; done
+          printf 'bucket = "ledger-tfstate-%s"\n' "$(aws sts get-caller-identity --query Account --output text)" > backend.hcl
+
+      # O plan só com o resumo (quantos recursos se criam, mudam e apagam, e os nomes dos atributos, sem valores). O
+      # plan-summary.py falha se o plan apagar ou substituir algum recurso: a tabela, o Cognito, o bucket e o CloudFront
+      # têm também prevent_destroy, que faz o plan falhar antes.
+      - name: Terraform plan
+        working-directory: terraform/envs/prod
+        run: |
+          terraform init -backend-config=backend.hcl -lockfile=readonly > /dev/null
+          terraform plan -out=tfplan > plan.log 2>&1 || { grep -E '^(│ )?Error' plan.log; exit 1; }
+          terraform show -json tfplan | python3 ../../plan-summary.py | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Terraform apply
+        working-directory: terraform/envs/prod
+        run: |
+          terraform apply tfplan > apply.log 2>&1 || { grep -E '^(│ )?Error' apply.log; exit 1; }
+          grep -E '^Apply complete' apply.log
+
+      # Envia o site (config.js + ficheiros) para o bucket e limpa a cache do CloudFront (o mesmo script que se pode
+      # correr à mão)
+      - name: Deploy website
+        run: bash deploy.sh
 
       # Resumo da execução (página do run no separador Actions). Sem o endereço do site: o repositório
-      # e os logs são públicos (o endereço está nos outputs da stack, na consola da AWS)
+      # e os logs são públicos
       - name: Summary
         run: echo "### ✅ Deploy concluído" >> "$GITHUB_STEP_SUMMARY"

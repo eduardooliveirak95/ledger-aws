@@ -1,64 +1,51 @@
 #!/usr/bin/env bash
-# Ledger - faz deploy de tudo para a AWS a partir de Linux / Mac / AWS CloudShell.
-# É também o script que o GitHub Actions corre em cada push para main.
+# Ledger - envia o site para a AWS a partir de Linux / Mac / AWS CloudShell.
+# É também o script que o GitHub Actions corre em cada push para main, depois do terraform apply.
 #
-#   ./deploy.sh o-teu-email@exemplo.com
+#   ./deploy.sh
 #
-# Opcional: STACK_NAME=ledger REGION=eu-west-1 ./deploy.sh email
+# Opcional: REGION=eu-west-1 ./deploy.sh
 #
-# Passos: 1) sam deploy (infraestrutura + código da Lambda)  2) ler os outputs da stack
-#         3) gerar o config.js e enviar o site para o S3      4) limpar a cache do CloudFront
+# A infraestrutura (DynamoDB, Cognito, API, Lambdas, CloudFront...) é do Terraform (terraform/), e o deploy dela é o
+# push para main (o GitHub Actions faz o plan e o apply). Este script só trata do site:
+# 1) encontrar os recursos pelo nome  2) gerar o config.js e enviar o site para o S3  3) limpar a cache do CloudFront
+# Os nomes são os do terraform/: a user pool "ledger-users", o app client "ledger-web", a API "ledger" e a distribuição
+# com o comentário "Ledger frontend" (o bucket é o de onde ela lê).
 
 # -e: pára no primeiro erro · -u: erro se usar uma variável que não existe · pipefail: erros em pipes contam
 set -euo pipefail
 # Trabalha sempre a partir da pasta deste script (a raiz do projeto)
 cd "$(dirname "$0")"
-
-# O email é obrigatório (1.º argumento); o resto tem valores por omissão
-ALERT_EMAIL="${1:?Uso: ./deploy.sh o-teu-email@exemplo.com}"
-STACK_NAME="${STACK_NAME:-ledger}"
 REGION="${REGION:-eu-west-1}"
 
-# No GitHub Actions os logs são públicos: esconde o que não precisa de lá estar.
-# quiet COMANDO... -> corre o comando e tira da saída a tabela de outputs da stack (ids do Cognito,
-# tabela, API, CloudFront) e as linhas com nomes de buckets. No PC, mostra tudo como antes.
-quiet() {
-  if [ -n "${GITHUB_ACTIONS:-}" ]; then
-    "$@" 2>&1 | awk '/CloudFormation outputs from deployed stack/ { skip = 1 }
-                     /Successfully created\/updated stack/      { skip = 0 }
-                     !skip && !/[Ss]3 bucket/ { print; fflush() }'
-  else
-    "$@"
+# found VARIÁVEL DESCRIÇÃO VALOR -> guarda o valor na variável, se for exatamente um (nem vazio, nem vários); senão, pára
+# com erro. No GitHub Actions os logs são públicos: o valor fica escondido (***) em todos os passos seguintes.
+found() {
+  if [ -z "$3" ] || [ "$3" = "None" ] || [[ "$3" =~ [[:space:]] ]]; then
+    echo "Não encontrei exatamente um(a) $2 (encontrados: $(wc -w <<<"${3/None/}"))." >&2   # sem os valores (logs)
+    exit 1
   fi
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::add-mask::$3"; fi
+  printf -v "$1" '%s' "$3"
 }
 
-echo -e "\n[1/4] A fazer deploy do backend (DynamoDB, Cognito, API, Lambda, CloudFront)..."
-# --resolve-s3: o SAM cria/usa um bucket próprio para enviar o código da Lambda
-# --capabilities CAPABILITY_IAM: autoriza a stack a criar roles IAM (a da Lambda)
-# --no-confirm-changeset: aplica sem perguntar · --no-fail-on-empty-changeset: não falha se nada mudou
-quiet sam deploy \
-  --template-file template.yaml \
-  --stack-name "$STACK_NAME" \
-  --region "$REGION" \
-  --resolve-s3 \
-  --capabilities CAPABILITY_IAM \
-  --no-confirm-changeset \
-  --no-fail-on-empty-changeset \
-  --parameter-overrides "AlertEmail=$ALERT_EMAIL"
+echo -e "\n[1/3] A encontrar os recursos..."
+found DIST_ID "distribuição do CloudFront" "$(aws cloudfront list-distributions \
+  --query "DistributionList.Items[?Comment=='Ledger frontend'].Id" --output text)"
+found SITE_DOMAIN "endereço do site" "$(aws cloudfront get-distribution --id "$DIST_ID" \
+  --query Distribution.DomainName --output text)"
+# O bucket é a origem da distribuição: <bucket>.s3.<região>.amazonaws.com
+ORIGIN=$(aws cloudfront get-distribution --id "$DIST_ID" \
+  --query "Distribution.DistributionConfig.Origins.Items[0].DomainName" --output text)
+found BUCKET "bucket do site" "${ORIGIN%%.s3.*}"
+found API_URL "API" "$(aws apigatewayv2 get-apis --region "$REGION" \
+  --query "Items[?Name=='ledger'].ApiEndpoint" --output text)"
+found POOL_ID "user pool" "$(aws cognito-idp list-user-pools --max-results 60 --region "$REGION" \
+  --query "UserPools[?Name=='ledger-users'].Id" --output text)"
+found CLIENT_ID "app client" "$(aws cognito-idp list-user-pool-clients --user-pool-id "$POOL_ID" --region "$REGION" \
+  --query "UserPoolClients[?ClientName=='ledger-web'].ClientId" --output text)"
 
-echo -e "\n[2/4] A ler os outputs da stack..."
-# out NOME -> valor de um output da stack (secção Outputs do template.yaml)
-out() {
-  aws cloudformation describe-stacks --stack-name "$STACK_NAME" --region "$REGION" \
-    --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text
-}
-API_URL=$(out ApiUrl)
-CLIENT_ID=$(out UserPoolClientId)
-BUCKET=$(out FrontendBucketName)
-DIST_ID=$(out DistributionId)
-SITE_URL=$(out WebsiteUrl)
-
-echo -e "\n[3/4] A enviar o site..."
+echo -e "\n[2/3] A enviar o site..."
 # config.js diz ao site onde está a API e qual é o cliente do Cognito (não vai para o GitHub)
 printf "window.LEDGER_CONFIG = { apiUrl: '%s', region: '%s', clientId: '%s' };\n" "$API_URL" "$REGION" "$CLIENT_ID" > frontend/config.js
 # sync envia só o que mudou; --delete apaga do bucket o que já não existe em frontend/
@@ -67,11 +54,11 @@ printf "window.LEDGER_CONFIG = { apiUrl: '%s', region: '%s', clientId: '%s' };\n
 # quando não há), em vez de guardar os .js antigos durante dias depois de um deploy
 aws s3 sync frontend "s3://$BUCKET" --delete --region "$REGION" --cache-control "no-cache" ${GITHUB_ACTIONS:+--only-show-errors}
 
-echo -e "\n[4/4] A limpar a cache do CloudFront..."
+echo -e "\n[3/3] A limpar a cache do CloudFront..."
 # Invalidação: obriga o CloudFront a ir buscar os ficheiros novos em vez de servir os da cache
 aws cloudfront create-invalidation --distribution-id "$DIST_ID" --paths "/*" --output text > /dev/null
 
 echo -e "\nFeito!"
 # O endereço do site só aparece no PC: no GitHub os logs são públicos
-if [ -z "${GITHUB_ACTIONS:-}" ]; then echo "Site: $SITE_URL"; fi
+if [ -z "${GITHUB_ACTIONS:-}" ]; then echo "Site: https://$SITE_DOMAIN"; fi
 echo "Ainda sem utilizador? Corre:  ./create-user.sh o-teu-email@exemplo.com"

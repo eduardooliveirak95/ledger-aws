@@ -53,12 +53,6 @@ resource "aws_lambda_function" "this" {
   }
 
   tags = local.sam_tags
-
-  lifecycle {
-    # Só durante a migração: o zip do Terraform nunca é igual byte a byte ao do SAM, e sem isto o import enviava o código
-    # (o mesmo app.py) às 5 funções. Sai no commit da 4.6: o 1.º deploy pelo Terraform envia-o.
-    ignore_changes = [filename, source_code_hash]
-  }
 }
 
 # Grupo de logs da função no CloudWatch, com retenção: apaga os logs com mais de 14 dias (armazenamento mínimo).

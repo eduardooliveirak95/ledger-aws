@@ -1,9 +1,10 @@
-# Os valores vêm do prod.auto.tfvars.json, fora do git (este repositório é público). Durante a migração, o import-ids.sh
-# escreve-o a partir da stack ledger.
+# Os valores vêm do prod.auto.tfvars.json, fora do git (este repositório é público): no GitHub Actions, o workflow
+# escreve-o a partir do secret TF_PROD_TFVARS.
 
 variable "account_id" {
   description = "Número da conta AWS do Ledger: com outras credenciais, o Terraform recusa-se a correr."
   type        = string
+  sensitive   = true # os logs do GitHub Actions são públicos
 
   validation {
     condition     = can(regex("^[0-9]{12}$", var.account_id))

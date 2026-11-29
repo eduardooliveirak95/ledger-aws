@@ -49,7 +49,7 @@ function cognitoMessage(target, data) {
   return data.message || 'Falha na autenticação';
 }
 
-// Regras de password da user pool (iguais às do template.yaml: PasswordPolicy)
+// Regras de password da user pool (iguais às do terraform/modules/auth: password_policy)
 const PASSWORD_RULES = 'pelo menos 10 caracteres, com maiúsculas, minúsculas e um número';
 // Verifica uma password nova antes de a enviar. Devolve a mensagem de erro, ou '' se estiver boa.
 function passwordProblem(pw, confirm) {

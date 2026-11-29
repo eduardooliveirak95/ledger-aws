@@ -10,7 +10,7 @@ locals {
   account = data.aws_caller_identity.current.account_id
   region  = data.aws_region.current.region
 
-  # As rotas (os "Events" do template.yaml): rota → a função que a atende.
+  # As rotas: rota → a função que a atende.
   routes = {
     "GET /data"                        = "api"
     "POST /items"                      = "api"

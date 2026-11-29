@@ -14,7 +14,6 @@
 # Parâmetros da linha de comandos: -Email é obrigatório; os outros têm valores por omissão
 param(
     [Parameter(Mandatory = $true)][string]$Email,
-    [string]$StackName = "ledger",
     [string]$Region = "eu-west-1",
     [switch]$Remover
 )
@@ -22,10 +21,12 @@ param(
 # Qualquer erro do PowerShell pára o script
 $ErrorActionPreference = "Stop"
 
-# Id da user pool do Cognito, lido dos outputs da stack
-$poolId = aws cloudformation describe-stacks --stack-name $StackName --region $Region `
-    --query "Stacks[0].Outputs[?OutputKey=='UserPoolId'].OutputValue" --output text
-if ($LASTEXITCODE -ne 0 -or -not $poolId) { throw "Could not find the stack '$StackName'. Run deploy.ps1 first." }
+# Id da user pool do Cognito, encontrada pelo nome (o do terraform\modules\auth)
+$poolId = aws cognito-idp list-user-pools --max-results 60 --region $Region `
+    --query "UserPools[?Name=='ledger-users'].Id" --output text
+if ($LASTEXITCODE -ne 0 -or @($poolId).Count -ne 1 -or -not $poolId -or $poolId -eq "None" -or $poolId -match "\s") {
+    throw "Could not find exactly one user pool 'ledger-users' in $Region"
+}
 
 if ($Remover) {
     aws cognito-idp admin-remove-user-from-group --user-pool-id $poolId --username $Email `

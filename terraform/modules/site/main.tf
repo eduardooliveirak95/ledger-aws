@@ -55,8 +55,7 @@ resource "aws_cloudfront_origin_access_control" "frontend" {
 #   Permissions-Policy  sem câmara, microfone, localização...
 # Na CSP, a API aparece como *.execute-api: o endereço exato criaria uma dependência circular (a API já depende do
 # CloudFront por causa do CORS). 'unsafe-inline' nos estilos é preciso porque o HTML gerado pelo JavaScript usa style="...";
-# nos scripts não há exceções. Um site novo (fontes, scripts, APIs) tem de entrar aqui e, até o deploy passar para o
-# Terraform, também na CSP do template.yaml (é essa que está no site).
+# nos scripts não há exceções. Um site novo (fontes, scripts, APIs) tem de entrar aqui.
 resource "aws_cloudfront_response_headers_policy" "security" {
   name    = "ledger-security-headers"
   comment = "Ledger security headers"
@@ -115,8 +114,7 @@ resource "aws_cloudfront_distribution" "frontend" {
   default_root_object = "index.html"     # abrir o URL sem caminho mostra o index.html
   price_class         = "PriceClass_100" # só pontos de presença da Europa e América do Norte (mais barato)
   http_version        = "http2"
-  # O IPv6 está ligado na distribuição de produção (o template.yaml não o diz) e a omissão do Terraform é false: sem esta
-  # linha, o import desligava-o.
+  # O IPv6 está ligado (a omissão do Terraform é false: sem esta linha, desligava-o).
   is_ipv6_enabled = true
 
   # De onde vêm os ficheiros: o bucket S3, através do OAC.
@@ -150,8 +148,8 @@ resource "aws_cloudfront_distribution" "frontend" {
   lifecycle {
     # Recriar a distribuição mudava o endereço do site.
     prevent_destroy = true
-    # A distribuição de produção tem uma tag Name posta fora do template.yaml (o valor fica fora deste repositório público).
-    # Sem isto, o import tirava-a. Sai na Fase 6, com as default_tags.
+    # A distribuição tem uma tag Name posta à mão, fora do Terraform (o valor fica fora deste repositório público). Sem
+    # isto, o Terraform tirava-a. Sai quando houver default_tags.
     ignore_changes = [tags, tags_all]
   }
 }

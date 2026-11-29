@@ -179,7 +179,7 @@ def table():
     contentor para vários pedidos seguidos ("warm start").
     As tentativas "adaptive" repetem automaticamente pedidos recusados por excesso de
     capacidade (a tabela tem só 25 unidades de leitura/escrita).
-    O nome da tabela vem da variável de ambiente TABLE_NAME, definida no template.yaml.
+    O nome da tabela vem da variável de ambiente TABLE_NAME, definida no Terraform (em cada função que a usa).
     """
     global _table
     if _table is None:
@@ -1180,7 +1180,7 @@ def account_emails():
 
 
 def daily_backup(event=None, context=None):
-    """Função Lambda do backup diário (configurada como "app.daily_backup" no template.yaml).
+    """Função Lambda do backup diário (configurada como "app.daily_backup" no Terraform).
 
     O EventBridge Scheduler chama-a todos os dias à meia-noite, hora de Portugal. Para cada
     utilizador que ativou o backup diário, gera os CSV e envia-os para o email da conta no Cognito.
@@ -1255,7 +1255,7 @@ def record_login(sub, email, now=None):
 
 
 def post_login(event, context=None):
-    """Função Lambda do registo de logins (configurada como "app.post_login" no template.yaml).
+    """Função Lambda do registo de logins (configurada como "app.post_login" no Terraform).
 
     O Cognito chama-a depois de cada login com sucesso (trigger "Post authentication"), incluindo o
     primeiro login com password temporária. Renovar a sessão com o refresh token não conta como login.
@@ -1287,7 +1287,7 @@ só é preciso se quiseres receber o backup diário por email.<br><br>
 
 
 def custom_message(event, context=None):
-    """Função Lambda do texto do convite (configurada como "app.custom_message" no template.yaml).
+    """Função Lambda do texto do convite (configurada como "app.custom_message" no Terraform).
 
     O Cognito chama-a antes de enviar uma mensagem (trigger "Custom message"). Só muda o convite das
     contas criadas no separador Utilizadores (ou o seu reenvio): em português e com o endereço do site.
@@ -1521,7 +1521,7 @@ def admin_reset_password(claims, email):
 def user_keys(sub):
     """As sort keys de todos os itens de um utilizador, e só elas.
 
-    A função admin só tem permissão para ler as chaves das partições dos utilizadores (template.yaml:
+    A função admin só tem permissão para ler as chaves das partições dos utilizadores (terraform/modules/api:
     Select = SPECIFIC_ATTRIBUTES e só user_id / sk), por isso nunca vê os valores de ninguém.
     """
     keys = []
@@ -1574,10 +1574,10 @@ def admin_delete_user(claims, email):
 
 
 def admin(event, context=None):
-    """Função Lambda do separador Utilizadores (configurada como "app.admin" no template.yaml).
+    """Função Lambda do separador Utilizadores (configurada como "app.admin" no Terraform).
 
     É uma função à parte da API normal: só ela mexe nas contas do Cognito, e só lê as partições
-    dos logins (nas outras, só as chaves, para apagar uma conta: as permissões no template.yaml não a
+    dos logins (nas outras, só as chaves, para apagar uma conta: as permissões no Terraform não a
     deixam ler os dados de ninguém nem mudar o grupo admin). Quem não estiver no grupo "admin" recebe 403.
     """
     try:
@@ -1614,7 +1614,7 @@ def admin(event, context=None):
 
 # ── PONTO DE ENTRADA ─────────────────────────────────────────────────────────
 def handler(event, context):
-    """Função que a Lambda chama em cada pedido (configurada como "app.handler" no template.yaml).
+    """Função que a Lambda chama em cada pedido (configurada como "app.handler" no Terraform).
 
     1. Lê o "sub" do utilizador das claims do JWT. O API Gateway já validou o token antes de
        chamar a Lambda, por isso este valor é de confiança (o browser não o consegue falsificar).

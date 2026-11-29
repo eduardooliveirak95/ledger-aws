@@ -13,12 +13,14 @@ set -euo pipefail
 EMAIL="${1:?Uso: ./create-user.sh email@exemplo.com [--temporaria]}"
 TEMPORARY=false
 [ "${2:-}" = "--temporaria" ] && TEMPORARY=true
-STACK_NAME="${STACK_NAME:-ledger}"
 REGION="${REGION:-eu-west-1}"
 
-# Id da user pool do Cognito, lido dos outputs da stack
-POOL_ID=$(aws cloudformation describe-stacks --stack-name "$STACK_NAME" --region "$REGION" \
-  --query "Stacks[0].Outputs[?OutputKey=='UserPoolId'].OutputValue" --output text)
+# Id da user pool do Cognito, encontrada pelo nome (o do terraform/modules/auth)
+POOL_ID=$(aws cognito-idp list-user-pools --max-results 60 --region "$REGION" \
+  --query "UserPools[?Name=='ledger-users'].Id" --output text)
+if [ -z "$POOL_ID" ] || [ "$POOL_ID" = "None" ] || [[ "$POOL_ID" =~ [[:space:]] ]]; then
+  echo "Não encontrei exatamente uma user pool 'ledger-users' em $REGION." >&2; exit 1
+fi
 
 # Pede a password sem a mostrar no ecrã (-s)
 read -rsp "Password para $EMAIL: " PASSWORD

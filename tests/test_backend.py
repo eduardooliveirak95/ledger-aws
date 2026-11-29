@@ -784,7 +784,7 @@ def pool(table, monkeypatch):
     """
     cognito = boto3.client("cognito-idp")
     rules = {"MinimumLength": 10, "RequireUppercase": True, "RequireLowercase": True, "RequireNumbers": True,
-             "RequireSymbols": False}   # as mesmas regras do template.yaml (PasswordPolicy)
+             "RequireSymbols": False}   # as mesmas regras do terraform/modules/auth (password_policy)
     pool_id = cognito.create_user_pool(PoolName="ledger-test", UsernameAttributes=["email"],
                                        Policies={"PasswordPolicy": rules})["UserPool"]["Id"]
     monkeypatch.setenv("USER_POOL_ID", pool_id)
