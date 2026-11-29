@@ -3,11 +3,14 @@
 mudança, só os nomes dos atributos (os valores podem ter ids e emails, e os logs do GitHub Actions são públicos).
 
   terraform plan -out=tfplan > /dev/null     (a saída do plan mostra ids e emails nas linhas "[id=…]")
-  terraform show -json tfplan | python3 ../../plan-summary.py [--imports-only]
+  terraform show -json tfplan | python3 ../../plan-summary.py [--imports-only | --no-changes]
 
 Sai com erro (1) se o plan apaga ou substitui algum recurso. Com --imports-only, também se fizer alguma mudança real: só
 deixa passar as importações e as "mudanças" que só marcam um valor como sensitive (o Terraform mostra-as como update, com
-"The value is unchanged"). Só usa a biblioteca padrão do Python.
+"The value is unchanged"). Com --no-changes, o mesmo: o workflow usa-o quando nada mudou no terraform/ nem no backend/
+desde o último deploy com sucesso; aí, uma mudança não vem dos commits (foi feita à mão na consola, no secret
+TF_PROD_TFVARS, ou é do provider) e não se aplica sem alguém a ver.
+Só usa a biblioteca padrão do Python.
 """
 import json
 import sys
@@ -35,6 +38,7 @@ def changed_attributes(before, after, unknown):
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     imports_only = "--imports-only" in sys.argv[1:]
+    no_changes = "--no-changes" in sys.argv[1:]
     plan = json.load(open(args[0]) if args else sys.stdin)
 
     imported, sensitive_only, created, updated, deleted, replaced = [], [], [], [], [], []
@@ -77,7 +81,17 @@ def main():
     if imports_only and (created or updated):
         print("ERRO: o plan não é só de importações (há recursos a criar ou a mudar).")
         return 1
-    print("OK: só importações." if imports_only else "OK: nada é apagado nem substituído.")
+    if no_changes and (created or updated):
+        print("ERRO: desde o último deploy com sucesso, nada mudou no terraform/ nem no backend/, mas o plan cria ou muda"
+              " recursos (uma mudança feita à mão na consola, no secret TF_PROD_TFVARS, ou do provider). Ver o plan no"
+              " CloudShell; para o aplicar mesmo assim, \"Run workflow\" no Actions.")
+        return 1
+    if imports_only:
+        print("OK: só importações.")
+    elif no_changes:
+        print("OK: sem mudanças.")
+    else:
+        print("OK: nada é apagado nem substituído.")
     return 0
 
 

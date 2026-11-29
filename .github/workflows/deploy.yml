@@ -113,6 +113,7 @@ jobs:
     permissions:
       contents: read
       id-token: write       # deixa o GitHub provar a sua identidade à AWS (OIDC, sem chaves guardadas)
+      actions: read         # ler o último run com sucesso deste workflow (o commit que está aplicado), no passo do plan
     # Com "shell: bash" explícito, o GitHub corre cada passo com -eo pipefail (sem ele, só -e): sem o pipefail, o erro do
     # plan-summary.py no "terraform show | python3 … | tee" perdia-se (contava o do tee) e o apply corria na mesma.
     defaults:
@@ -151,7 +152,9 @@ jobs:
 
       # Os valores de produção (a conta, o email, a capacidade da tabela, o limite dos custos e os nomes dos recursos)
       # vêm do secret TF_PROD_TFVARS (o prod.auto.tfvars.json), e o bucket do state tem o número da conta: nada disto
-      # está no repositório. O email e os nomes dos recursos ficam escondidos (***) nos passos seguintes.
+      # está no repositório. O email e os nomes dos recursos ficam escondidos (***) nos passos seguintes, menos os 3 que são
+      # fixos no código (o grupo "admin", o stage "$default" e o budget "ledger-monthly-cost"): escondê-los trocava "admin"
+      # por *** em todo o lado (no resumo do plan, "module.api.module.***_function").
       - name: Write the production values
         working-directory: terraform/envs/prod
         env:
@@ -160,18 +163,36 @@ jobs:
           [ -n "$TFVARS" ] || { echo "::error::Falta o secret TF_PROD_TFVARS"; exit 1; }
           umask 077
           printf '%s' "$TFVARS" > prod.auto.tfvars.json
-          jq -r '.alert_email, .physical_ids[]' prod.auto.tfvars.json | while read -r v; do echo "::add-mask::$v"; done
+          jq -r '.alert_email, (.physical_ids | del(.AdminGroup, .ApiApiGatewayDefaultStage, .CostBudget) | .[])' \
+            prod.auto.tfvars.json | while read -r v; do echo "::add-mask::$v"; done
           printf 'bucket = "ledger-tfstate-%s"\n' "$(aws sts get-caller-identity --query Account --output text)" > backend.hcl
 
       # O plan só com o resumo (quantos recursos se criam, mudam e apagam, e os nomes dos atributos, sem valores). O
       # plan-summary.py falha se o plan apagar ou substituir algum recurso: a tabela, o Cognito, o bucket e o CloudFront
-      # têm também prevent_destroy, que faz o plan falhar antes.
+      # têm também prevent_destroy, que faz o plan falhar antes. Num push em que nada mudou no terraform/ nem no backend/ (o
+      # código das funções) desde o último deploy com sucesso (o commit que está aplicado, não o do push anterior: esse pode
+      # ter falhado ou ficado por correr), o plan tem de dar 0 mudanças (--no-changes): uma mudança aí não vem dos commits
+      # (foi feita à mão na consola, no secret TF_PROD_TFVARS, ou é do provider) e não se aplica sem alguém a ver. Vê-se o
+      # plan no CloudShell; para a aplicar mesmo assim, "Run workflow" (à mão, aceita mudanças). Se não se souber o último
+      # deploy (o gh ou o fetch falham), fica o modo normal, o de antes.
       - name: Terraform plan
         working-directory: terraform/envs/prod
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          mode=""
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            last=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow deploy.yml --branch main --status success --limit 1 \
+              --json headSha --jq '.[0].headSha // empty' 2>/dev/null || true)
+            if [ -n "$last" ] && git fetch -q --depth=1 origin "$last" 2>/dev/null \
+               && git diff --quiet "$last" HEAD -- :/terraform :/backend; then
+              mode="--no-changes"
+            fi
+          fi
+          echo "Modo do plan: ${mode:-normal}"
           terraform init -backend-config=backend.hcl -lockfile=readonly > /dev/null
           terraform plan -out=tfplan > plan.log 2>&1 || { grep -E '^(│ )?Error' plan.log; exit 1; }
-          terraform show -json tfplan | python3 ../../plan-summary.py | tee -a "$GITHUB_STEP_SUMMARY"
+          terraform show -json tfplan | python3 ../../plan-summary.py ${mode:+"$mode"} | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Terraform apply
         working-directory: terraform/envs/prod

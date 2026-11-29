@@ -1,7 +1,8 @@
 # Workflow manual para confirmar o backup diário por email (não corre sozinho).
 # Separador Actions → "Test daily backup" → Run workflow → escolher o que fazer:
 #   enviar-teste      confirma o agendamento (ligado, meia-noite, Europe/Lisbon) e corre já a função do backup,
-#                     mas só para o email do secret ALERT_EMAIL (e só se essa conta tiver o backup ligado)
+#                     mas só para o email dos alertas (o alert_email do secret TF_PROD_TFVARS; só se essa conta
+#                     tiver o backup ligado)
 #   ver-ultimos-envios  mostra o resultado dos envios das últimas 48 horas (lido dos logs da função)
 # Os logs são públicos: os nomes da função e do agendamento ficam escondidos e só aparecem contagens.
 name: Test daily backup
@@ -58,20 +59,24 @@ jobs:
           aws scheduler get-schedule --name "$SCHEDULE" \
             --query '{Estado: State, Quando: ScheduleExpression, Fuso: ScheduleExpressionTimezone}' --output table
 
-      # Corre a função já, só para o email do dono. Sem repetições (AWS_MAX_ATTEMPTS=1) e com tempo para
-      # a função acabar: uma repetição automática do pedido mandaria o email duas vezes.
+      # Corre a função já, só para o email do dono: o alert_email do secret TF_PROD_TFVARS (o mesmo dos alertas e do
+      # remetente; o GitHub só esconde o secret inteiro, por isso o email leva o seu add-mask). Sem repetições
+      # (AWS_MAX_ATTEMPTS=1) e com tempo para a função acabar: uma repetição automática do pedido mandaria o email duas vezes.
       - name: Send a test backup to the owner
         if: inputs.action == 'enviar-teste'
         env:
-          OWNER_EMAIL: ${{ secrets.ALERT_EMAIL }}
+          TFVARS: ${{ secrets.TF_PROD_TFVARS }}
           AWS_MAX_ATTEMPTS: "1"
         run: |
+          OWNER_EMAIL=$(jq -r '.alert_email // empty' <<<"$TFVARS")
+          if [ -z "$OWNER_EMAIL" ]; then echo "::error::Falta o alert_email no secret TF_PROD_TFVARS"; exit 1; fi
+          echo "::add-mask::$OWNER_EMAIL"
           jq -nc --arg e "$OWNER_EMAIL" '{only_email: $e}' > payload.json
           aws lambda invoke --function-name "$FN" --cli-binary-format raw-in-base64-out --cli-read-timeout 150 \
             --payload file://payload.json out.json > /dev/null
           jq -r 'if .errorType then "Erro: " + .errorType
                  else "Enviados: \(.sent) · saltados: \(.skipped) · falhados: \(.failed)" end' out.json
-          jq -e '.sent == 1' out.json > /dev/null || { echo "::warning::Nenhum email enviado: confirma que o backup diário está ligado na app e que o email da conta é o do secret ALERT_EMAIL"; }
+          jq -e '.sent == 1' out.json > /dev/null || { echo "::warning::Nenhum email enviado: confirma que o backup diário está ligado na app e que o email da conta é o alert_email do secret TF_PROD_TFVARS"; }
 
       - name: Show the last runs (48 h)
         run: |

@@ -1,7 +1,7 @@
 """
 Testes do terraform/plan-summary.py, com planos JSON inventados (como os do "terraform show -json"). O script decide se
-um plan pode ser aplicado: tem de sair com erro quando apaga ou substitui algum recurso e, com --imports-only, também quando
-muda ou cria algum. E nunca pode mostrar valores (os logs do GitHub Actions são públicos), só endereços e nomes de atributos.
+um plan pode ser aplicado: tem de sair com erro quando apaga ou substitui algum recurso e, com --imports-only ou
+--no-changes, também quando muda ou cria algum. E nunca pode mostrar valores (os logs do GitHub Actions são públicos), só endereços e nomes de atributos.
 
     pytest -q tests/test_plan_summary.py
 """
@@ -130,3 +130,32 @@ def test_plan_from_a_file(tmp_path):
     p = subprocess.run([sys.executable, "-I", str(SCRIPT), str(f)], capture_output=True, text=True, timeout=30)
     assert p.returncode == 1
     assert "· 1 a apagar ·" in p.stdout
+
+
+def test_no_changes_mode():
+    # Quando nada mudou no terraform/ nem no backend/ desde o último deploy, o workflow usa --no-changes: passa sem mudanças
+    # (e com as que só passam a sensitive), falha com qualquer recurso a criar, mudar, apagar ou substituir
+    same = {"email_identity": "alertas@example.com", "tags": {}}
+    ok_plans = [
+        {"resource_changes": [rc("module.data.aws_dynamodb_table.entries", ["no-op"], TABLE, TABLE),
+                              rc("data.archive_file.backend", ["read"], None, {"output_path": "x"})]},
+        {"resource_changes": [rc("module.backup.aws_sesv2_email_identity.sender", ["update"], same, dict(same))]},
+        {},
+    ]
+    for plan in ok_plans:
+        code, out = run(plan, "--no-changes")
+        assert code == 0
+        assert "OK: sem mudanças." in out.splitlines()
+    bad_plans = [
+        {"resource_changes": [rc("module.data.aws_dynamodb_table.entries", ["update"], TABLE, dict(TABLE, read_capacity=1))]},
+        {"resource_changes": [rc("aws_s3_bucket.new", ["create"], None, {"bucket": "bucket-segredo-77"})]},
+    ]
+    for plan in bad_plans:
+        code, out = run(plan, "--no-changes")
+        assert code == 1
+        assert out.splitlines()[-1].startswith("ERRO: desde o último deploy com sucesso, nada mudou no terraform/")
+        # Sem --no-changes, a mesma mudança passa (só o apagar e o substituir travam)
+        assert run(plan)[0] == 0
+    code, out = run({"resource_changes": [rc("aws_s3_bucket.old", ["delete"], {"bucket": "b"}, None)]}, "--no-changes")
+    assert code == 1
+    assert "ERRO: o plan apaga ou substitui recursos. Não aplicar." in out

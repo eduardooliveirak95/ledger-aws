@@ -19,6 +19,8 @@ plan.json
 *.plan.json
 crash.log
 crash.*.log
+# As saídas do plan e do apply (o workflow escreve plan.log e apply.log): têm ids e o email nas linhas "[id=…]".
+*.log
 .terraformrc
 terraform.rc
 # O zip do código das funções (gerado pelo Terraform a partir do backend/app.py).
