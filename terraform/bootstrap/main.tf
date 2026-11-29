@@ -1,4 +1,4 @@
-# Bucket do state do Terraform, na conta do Ledger.
+# Bucket do state do Terraform, na conta do Ledger (e, no github.tf, a role do deploy do GitHub).
 # Aplica-se à mão, no CloudShell da conta certa; o resto do Terraform guarda lá o state dele.
 
 provider "aws" {

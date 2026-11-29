@@ -14,6 +14,9 @@
 #     --parameter-overrides GitHubOwner=<o-teu-utilizador-do-github>
 # (acrescenta CreateOidcProvider=false se a conta já tiver o provider do GitHub).
 # Se mudares este ficheiro, volta a correr esse comando.
+#
+# A sair: a role e o provider passam para o Terraform (terraform/bootstrap/github.tf, importados da AWS). O Retain
+# nos dois recursos deixa-os ficar na AWS quando esta stack for apagada (DELETE_SKIPPED); depois, este ficheiro sai.
 # ════════════════════════════════════════════════════════════════════════════
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >
@@ -47,6 +50,8 @@ Resources:
   GitHubOidcProvider:
     Type: AWS::IAM::OIDCProvider
     Condition: MakeProvider
+    DeletionPolicy: Retain        # ao apagar a stack, fica na AWS (passa para o Terraform)
+    UpdateReplacePolicy: Retain
     Properties:
       Url: https://token.actions.githubusercontent.com
       ClientIdList: [sts.amazonaws.com]   # "audiência" que os tokens do GitHub têm de trazer
@@ -57,6 +62,8 @@ Resources:
   # A role que o GitHub Actions assume durante o deploy
   DeployRole:
     Type: AWS::IAM::Role
+    DeletionPolicy: Retain        # ao apagar a stack, fica na AWS (passa para o Terraform)
+    UpdateReplacePolicy: Retain
     Properties:
       RoleName: !Sub ${GitHubRepo}-github-deploy
       Description: Assumed by GitHub Actions to deploy the Ledger app
