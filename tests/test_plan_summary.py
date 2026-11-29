@@ -11,8 +11,9 @@ import sys
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "terraform" / "plan-summary.py"
-# Valores que nunca podem aparecer no resumo (inventados)
-SECRETS = ["alertas@example.com", "abc123secret", "999988887777"]
+# Valores que nunca podem aparecer no resumo (inventados): o email, um id, um número de conta e os valores novos de uma
+# mudança e de um recurso a criar
+SECRETS = ["alertas@example.com", "abc123secret", "999988887777", "novo-remetente@example.com", "bucket-segredo-77"]
 
 
 def run(plan, *args):
@@ -69,26 +70,32 @@ def test_sensitive_only_updates_pass_with_imports_only():
 def test_real_change_fails_only_with_imports_only():
     plan = {"resource_changes": [
         rc("module.data.aws_dynamodb_table.entries", ["update"], TABLE, dict(TABLE, read_capacity=1), importing=True),
+        # Um valor sensível que muda: no resumo só pode aparecer o nome do atributo, nem o valor antigo nem o novo
+        rc("module.backup.aws_sesv2_email_identity.sender", ["update"], EMAIL,
+           {"email_identity": "novo-remetente@example.com"}),
         # Um atributo que só se sabe no apply também é uma mudança
         rc("module.site.aws_s3_bucket.site", ["update"], {"bucket": "b"}, {"bucket": "b"},
            unknown={"website": [{"endpoint": True}]}),
     ]}
     code, out = run(plan)
     assert code == 0
-    assert "Plan: 1 a importar · 0 a criar · 2 a mudar · 0 a apagar · 0 a substituir" in out
-    assert "  ~ module.data.aws_dynamodb_table.entries: read_capacity" in out
-    assert "  ~ module.site.aws_s3_bucket.site: website" in out
+    assert "Plan: 1 a importar · 0 a criar · 3 a mudar · 0 a apagar · 0 a substituir" in out
+    # A linha inteira: com o valor à frente (ex.: "read_capacity: 25 → 1") deixava de bater
+    lines = out.splitlines()
+    assert "  ~ module.data.aws_dynamodb_table.entries: read_capacity" in lines
+    assert "  ~ module.backup.aws_sesv2_email_identity.sender: email_identity" in lines
+    assert "  ~ module.site.aws_s3_bucket.site: website" in lines
     code, out = run(plan, "--imports-only")
     assert code == 1
     assert "ERRO: o plan não é só de importações" in out
 
 
 def test_create_fails_only_with_imports_only():
-    plan = {"resource_changes": [rc("aws_s3_bucket.new", ["create"], None, {"bucket": "b"})]}
+    plan = {"resource_changes": [rc("aws_s3_bucket.new", ["create"], None, {"bucket": "bucket-segredo-77"})]}
     assert run(plan)[0] == 0
     code, out = run(plan, "--imports-only")
     assert code == 1
-    assert "  + aws_s3_bucket.new" in out
+    assert "  + aws_s3_bucket.new" in out.splitlines()
 
 
 def test_delete_fails_in_both_modes():
