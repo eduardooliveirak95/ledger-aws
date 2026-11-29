@@ -1,4 +1,5 @@
-# Os mesmos valores que eram os outputs da stack (o deploy do site e os scripts leem-nos com terraform output -raw <nome>).
+# Os mesmos valores que os outputs da stack. Depois da migração, o deploy do site e os scripts leem-nos com
+# terraform output -raw <nome>; até lá, continuam a ler os da stack.
 # Todos sensitive: os logs do GitHub Actions são públicos e o apply mostra os outputs no fim.
 
 output "website_url" {

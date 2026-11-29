@@ -55,7 +55,8 @@ resource "aws_cloudfront_origin_access_control" "frontend" {
 #   Permissions-Policy  sem câmara, microfone, localização...
 # Na CSP, a API aparece como *.execute-api: o endereço exato criaria uma dependência circular (a API já depende do
 # CloudFront por causa do CORS). 'unsafe-inline' nos estilos é preciso porque o HTML gerado pelo JavaScript usa style="...";
-# nos scripts não há exceções. Um site novo (fontes, scripts, APIs) tem de entrar aqui.
+# nos scripts não há exceções. Um site novo (fontes, scripts, APIs) tem de entrar aqui e, até o deploy passar para o
+# Terraform, também na CSP do template.yaml (é essa que está no site).
 resource "aws_cloudfront_response_headers_policy" "security" {
   name    = "ledger-security-headers"
   comment = "Ledger security headers"

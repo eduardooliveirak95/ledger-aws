@@ -42,4 +42,5 @@ jq -n --arg account "$account" --argjson params "$params" --argjson resources "$
     }' > "$TMP"
 mv "$TMP" "$OUT"
 
-echo "Escrito o $OUT: $(jq '.physical_ids | length' "$OUT") recursos da stack (são 45) e $(jq '.api_import_ids.routes | length' "$OUT") rotas da API (são 12)."
+echo "Escrito o $OUT: $(jq '.physical_ids | length' "$OUT") recursos da stack (são 45), $(jq '.api_import_ids.routes | length' "$OUT") rotas da API (são 12)" \
+  "e $(jq '[.api_import_ids.routes[].integration] | unique | length' "$OUT") integrações diferentes (são 12, uma por rota)."

@@ -1,6 +1,7 @@
 # Ledger de produção: toda a infraestrutura AWS da app (a que era a stack "ledger" do CloudFormation, feita com o SAM).
 # Mudar alguma coisa na infraestrutura = mudar aqui e fazer push. Mudanças feitas à mão na consola são desfeitas no deploy
-# seguinte.
+# seguinte. Até a migração acabar, o deploy ainda é o do SAM (template.yaml) e este código não é aplicado: uma mudança na
+# infraestrutura vai aos dois, ao template.yaml (é a que chega à AWS) e aqui (senão o import deixa de dar 0 alterações).
 
 provider "aws" {
   region = "eu-west-1"

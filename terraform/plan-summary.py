@@ -2,7 +2,7 @@
 """Resumo de um plan do Terraform, sem valores: quantos recursos se importam, criam, mudam, apagam e substituem e, em cada
 mudança, só os nomes dos atributos (os valores podem ter ids e emails, e os logs do GitHub Actions são públicos).
 
-  terraform plan -out=tfplan
+  terraform plan -out=tfplan > /dev/null     (a saída do plan mostra ids e emails nas linhas "[id=…]")
   terraform show -json tfplan | python3 ../../plan-summary.py [--imports-only]
 
 Sai com erro (1) se o plan apaga ou substitui algum recurso. Com --imports-only, também se fizer alguma mudança real: só

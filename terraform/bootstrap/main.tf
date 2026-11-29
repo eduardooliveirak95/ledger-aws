@@ -1,4 +1,4 @@
-# Bucket do state do Terraform, um por conta (os labs para o ensaio, a conta do Ledger para produção).
+# Bucket do state do Terraform, na conta do Ledger.
 # Aplica-se à mão, no CloudShell da conta certa; o resto do Terraform guarda lá o state dele.
 
 provider "aws" {
@@ -15,8 +15,7 @@ locals {
 resource "aws_s3_bucket" "state" {
   bucket = local.state_bucket
   # Sem force_destroy: com o state lá dentro, o bucket nunca está vazio. O prevent_destroy faz um destroy por engano falhar
-  # logo no plan, antes de tirar as proteções abaixo (a encriptação, o só HTTPS, o versionamento…). No fim do ensaio nos
-  # labs, este bucket apaga-se pela CLI.
+  # logo no plan, antes de tirar as proteções abaixo (a encriptação, o só HTTPS, o versionamento…).
   lifecycle {
     prevent_destroy = true
   }

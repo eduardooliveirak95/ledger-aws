@@ -6,7 +6,8 @@
 # Publicado pelo deploy.sh / deploy.ps1 com "sam deploy" (o GitHub Actions faz isto a cada push).
 #
 # Mudar alguma coisa na infraestrutura = mudar aqui e fazer push. Mudanças feitas à mão
-# na consola podem ser desfeitas no deploy seguinte.
+# na consola podem ser desfeitas no deploy seguinte. Enquanto a infraestrutura passa para o
+# Terraform (pasta terraform/, ainda não aplicada), a mesma mudança vai também para lá.
 # ════════════════════════════════════════════════════════════════════════════
 AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
@@ -47,6 +48,10 @@ Globals:
     Timeout: 120
 
 # ── RECURSOS: tudo o que o CloudFormation cria e gere ──
+# Todos com DeletionPolicy e UpdateReplacePolicy "Retain" (o SAM passa-as também aos recursos que gera: roles,
+# permissões, stage, schedule...): apagar a stack, ou uma mudança que obrigue a substituir um recurso, deixa-o
+# na AWS em vez de o apagar. É o que deixa passar a infraestrutura para o Terraform (pasta terraform/) por import,
+# sem recriar nada.
 Resources:
   # ── BASE DE DADOS ────────────────────────────────────────────────────────
   # Uma só tabela: partition key user_id (o "sub" do Cognito) + sort key sk ("TX_...", "ACC_"...)
@@ -115,6 +120,8 @@ Resources:
   # só com credenciais AWS (make-admin.ps1).
   AdminGroup:
     Type: AWS::Cognito::UserPoolGroup
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       UserPoolId: !Ref UserPool
       GroupName: admin
@@ -123,6 +130,8 @@ Resources:
   # App client: a "aplicação" (o site) que pode pedir tokens a esta user pool
   UserPoolClient:
     Type: AWS::Cognito::UserPoolClient
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       UserPoolId: !Ref UserPool
       ClientName: ledger-web
@@ -147,6 +156,8 @@ Resources:
   # HTTP API do API Gateway (mais simples e barata que a REST API)
   Api:
     Type: AWS::Serverless::HttpApi
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       DefaultRouteSettings:
         ThrottlingBurstLimit: 20    # protege a fatura se alguém martelar o URL
@@ -173,6 +184,8 @@ Resources:
   # A função Lambda com o backend (backend/app.py). O SAM cria também a role IAM e as rotas.
   ApiFunction:
     Type: AWS::Serverless::Function
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       CodeUri: backend/             # pasta enviada para a Lambda
       Handler: app.handler          # ficheiro app.py, função handler
@@ -211,6 +224,8 @@ Resources:
   # Função separada para a API não ter permissão de enviar emails nem de listar utilizadores.
   DailyBackupFunction:
     Type: AWS::Serverless::Function
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       CodeUri: backend/
       Handler: app.daily_backup
@@ -251,6 +266,8 @@ Resources:
   # Se esta função der erro, o login falha: por isso o código nunca lança erros e o tempo é curto.
   PostLoginFunction:
     Type: AWS::Serverless::Function
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       CodeUri: backend/
       Handler: app.post_login
@@ -271,6 +288,8 @@ Resources:
   # Autoriza o Cognito (só esta user pool) a chamar a função dos logins
   PostLoginPermission:
     Type: AWS::Lambda::Permission
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       Action: lambda:InvokeFunction
       FunctionName: !GetAtt PostLoginFunction.Arn
@@ -282,6 +301,8 @@ Resources:
   # Não tem permissões (só escreve o texto); se der erro, o Cognito usa o convite por omissão.
   CustomMessageFunction:
     Type: AWS::Serverless::Function
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       CodeUri: backend/
       Handler: app.custom_message
@@ -293,6 +314,8 @@ Resources:
   # Autoriza o Cognito (só esta user pool) a chamar a função do convite
   CustomMessagePermission:
     Type: AWS::Lambda::Permission
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       Action: lambda:InvokeFunction
       FunctionName: !GetAtt CustomMessageFunction.Arn
@@ -306,6 +329,8 @@ Resources:
   # chaves, para apagar) nem mudar o grupo admin (isso só com o make-admin).
   AdminFunction:
     Type: AWS::Serverless::Function
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       CodeUri: backend/
       Handler: app.admin
@@ -391,32 +416,44 @@ Resources:
   # de ser verificado (o create-user trata disso). Custo: ~0,10 $ por 1000 emails.
   BackupSender:
     Type: AWS::SES::EmailIdentity
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       EmailIdentity: !Ref AlertEmail
 
   # Grupos de logs das Lambdas no CloudWatch (criados aqui para definir a retenção)
   ApiFunctionLogs:
     Type: AWS::Logs::LogGroup
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       LogGroupName: !Sub /aws/lambda/${ApiFunction}
       RetentionInDays: 14          # apaga logs com mais de 14 dias: armazenamento mínimo
   DailyBackupFunctionLogs:
     Type: AWS::Logs::LogGroup
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       LogGroupName: !Sub /aws/lambda/${DailyBackupFunction}
       RetentionInDays: 14
   PostLoginFunctionLogs:
     Type: AWS::Logs::LogGroup
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       LogGroupName: !Sub /aws/lambda/${PostLoginFunction}
       RetentionInDays: 14
   CustomMessageFunctionLogs:
     Type: AWS::Logs::LogGroup
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       LogGroupName: !Sub /aws/lambda/${CustomMessageFunction}
       RetentionInDays: 14
   AdminFunctionLogs:
     Type: AWS::Logs::LogGroup
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       LogGroupName: !Sub /aws/lambda/${AdminFunction}
       RetentionInDays: 14
@@ -425,6 +462,8 @@ Resources:
   # Bucket com os ficheiros do frontend. Totalmente privado: só o CloudFront lê.
   FrontendBucket:
     Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       PublicAccessBlockConfiguration:   # bloqueia qualquer forma de acesso público
         BlockPublicAcls: true
@@ -435,6 +474,8 @@ Resources:
   # OAC (Origin Access Control): o CloudFront assina os pedidos ao S3 para provar quem é
   FrontendOAC:
     Type: AWS::CloudFront::OriginAccessControl
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       OriginAccessControlConfig:
         Name: !Sub ${AWS::StackName}-oac
@@ -445,6 +486,8 @@ Resources:
   # Distribuição CloudFront (CDN): dá o URL https://xxxx.cloudfront.net e guarda cópias em cache
   Distribution:
     Type: AWS::CloudFront::Distribution
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       DistributionConfig:
         Enabled: true
@@ -481,6 +524,8 @@ Resources:
   # o HTML gerado pelo JavaScript usa style="..."; nos scripts não há exceções.
   SecurityHeaders:
     Type: AWS::CloudFront::ResponseHeadersPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       ResponseHeadersPolicyConfig:
         Name: !Sub ${AWS::StackName}-security-headers
@@ -521,6 +566,8 @@ Resources:
   # Política do bucket: só o serviço CloudFront, e só ESTA distribuição, pode ler os ficheiros
   FrontendBucketPolicy:
     Type: AWS::S3::BucketPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       Bucket: !Ref FrontendBucket
       PolicyDocument:
@@ -539,6 +586,8 @@ Resources:
   # Envia email quando o custo real passa 50% do limite ou quando a previsão do mês passa 100%
   CostBudget:
     Type: AWS::Budgets::Budget
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       Budget:
         BudgetName: !Sub ${AWS::StackName}-monthly-cost
