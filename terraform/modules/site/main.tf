@@ -115,6 +115,9 @@ resource "aws_cloudfront_distribution" "frontend" {
   default_root_object = "index.html"     # abrir o URL sem caminho mostra o index.html
   price_class         = "PriceClass_100" # só pontos de presença da Europa e América do Norte (mais barato)
   http_version        = "http2"
+  # O IPv6 está ligado na distribuição de produção (o template.yaml não o diz) e a omissão do Terraform é false: sem esta
+  # linha, o import desligava-o.
+  is_ipv6_enabled = true
 
   # De onde vêm os ficheiros: o bucket S3, através do OAC.
   origin {
@@ -147,5 +150,8 @@ resource "aws_cloudfront_distribution" "frontend" {
   lifecycle {
     # Recriar a distribuição mudava o endereço do site.
     prevent_destroy = true
+    # A distribuição de produção tem uma tag Name posta fora do template.yaml (o valor fica fora deste repositório público).
+    # Sem isto, o import tirava-a. Sai na Fase 6, com as default_tags.
+    ignore_changes = [tags, tags_all]
   }
 }
