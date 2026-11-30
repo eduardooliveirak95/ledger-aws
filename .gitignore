@@ -4,7 +4,8 @@
 frontend/config.js
 
 # Python / Node (o Playwright dos testes no browser instala-se só no Actions) e os restos do SAM, que já não se usa: ficam
-# para que uma pasta antiga de um PC nunca vá por engano para o GitHub (o samconfig.toml pode ter nomes da conta)
+# para que uma pasta antiga de um PC nunca vá por engano para o GitHub (o samconfig.toml pode ter o email dos alertas e
+# nomes da conta)
 node_modules/
 .aws-sam/
 samconfig.toml
