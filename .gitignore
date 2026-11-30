@@ -3,7 +3,8 @@
 # Gerado pelo deploy.sh / deploy.ps1 (aponta para a tua API e o teu login)
 frontend/config.js
 
-# Restos do SAM / Python / Node (o Playwright dos testes no browser instala-se só no Actions)
+# Python / Node (o Playwright dos testes no browser instala-se só no Actions) e os restos do SAM, que já não se usa: ficam
+# para que uma pasta antiga de um PC nunca vá por engano para o GitHub (o samconfig.toml pode ter nomes da conta)
 node_modules/
 .aws-sam/
 samconfig.toml

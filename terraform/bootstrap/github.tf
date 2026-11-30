@@ -1,18 +1,18 @@
-# A ligação do GitHub Actions à AWS sem chaves guardadas no GitHub (OIDC); até à migração para o Terraform, era a stack
-# ledger-github (infra/github-oidc.yaml). Como funciona:
+# A ligação do GitHub Actions à AWS sem chaves guardadas no GitHub (OIDC); até 29/11/2026 era uma stack do CloudFormation,
+# importada para aqui sem recriar nada. Como funciona:
 #   1. Em cada run, o GitHub emite um token assinado que diz "sou o repositório X, ramo Y".
 #   2. A AWS confia nesse emissor (o provider OIDC abaixo) e verifica o token.
 #   3. Se o repositório e o ramo baterem com a trust policy da role, a AWS devolve credenciais temporárias dessa role.
 # Fica aqui, aplicado à mão no CloudShell, e não no envs/prod: o deploy usa esta role, e um deploy não deve mexer na role que
-# o deixa entrar (um erro trancava o próprio deploy). Os valores são os da stack: o ARN da role está no secret AWS_ROLE_ARN
-# e o id no AWS_ROLE_ID. Recriar a role mudava o id (o ARN ficava igual), por isso a role e o provider têm prevent_destroy.
+# o deixa entrar (um erro trancava o próprio deploy). O ARN da role está no secret AWS_ROLE_ARN e o id no AWS_ROLE_ID (os
+# mesmos de antes do import). Recriar a role mudava o id (o ARN ficava igual), por isso a role e o provider têm prevent_destroy.
 
 # O GitHub como emissor de tokens de confiança (só pode haver um por conta).
 resource "aws_iam_openid_connect_provider" "github" {
   url            = "https://token.actions.githubusercontent.com"
   client_id_list = ["sts.amazonaws.com"] # a "audiência" que os tokens do GitHub têm de trazer
-  # As impressões digitais dos certificados do GitHub, as mesmas da stack (mudá-las não faz falta: para o GitHub, a AWS
-  # confia nos certificados pela lista de autoridades dela).
+  # As impressões digitais dos certificados do GitHub, as que o provider já tinha antes do import (mudá-las não faz falta:
+  # para o GitHub, a AWS confia nos certificados pela lista de autoridades dela).
   thumbprint_list = [
     "6938fd4d98bab03faadb97b34396831e3780aea1",
     "1c58a3a8518e8759bf075b76b750d4f2df264fcd",
