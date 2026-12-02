@@ -5,6 +5,14 @@ provider "aws" {
   region = "eu-west-1" # a região do Ledger (a mesma do backend.tf)
   # Proteção contra a conta errada: com outras credenciais, o Terraform recusa-se a correr.
   allowed_account_ids = [var.account_id]
+
+  # Tags em todos os recursos que as aceitam (como no envs/prod): o ManagedBy diz que estes só mudam à mão, no CloudShell.
+  default_tags {
+    tags = {
+      Project   = "ledger"
+      ManagedBy = "terraform/bootstrap"
+    }
+  }
 }
 
 locals {

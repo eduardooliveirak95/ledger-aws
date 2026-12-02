@@ -2,11 +2,6 @@
 # AWSLambdaBasicExecutionRole, que só deixa escrever os logs, e as políticas inline de cada função) e o grupo de logs.
 # Os nomes vêm de fora: são os que o CloudFormation deu, e mudar o nome recriava a função e a role.
 
-locals {
-  # A tag que o SAM punha nas funções e nas roles. Fica por agora porque tirá-la era uma alteração no import (Fase 6).
-  sam_tags = { "lambda:createdBy" = "SAM" }
-}
-
 resource "aws_iam_role" "this" {
   name = var.role_name
   # Só o serviço Lambda pode usar esta role (o mesmo documento que o SAM escrevia).
@@ -18,7 +13,6 @@ resource "aws_iam_role" "this" {
       Principal = { Service = ["lambda.amazonaws.com"] }
     }]
   })
-  tags = local.sam_tags
 }
 
 resource "aws_iam_role_policy_attachment" "logs" {
@@ -51,8 +45,6 @@ resource "aws_lambda_function" "this" {
   environment {
     variables = var.environment
   }
-
-  tags = local.sam_tags
 }
 
 # Grupo de logs da função no CloudWatch, com retenção: apaga os logs com mais de 14 dias (armazenamento mínimo).

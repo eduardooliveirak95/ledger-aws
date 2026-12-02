@@ -148,8 +148,5 @@ resource "aws_cloudfront_distribution" "frontend" {
   lifecycle {
     # Recriar a distribuição mudava o endereço do site.
     prevent_destroy = true
-    # A distribuição tem uma tag Name posta à mão, fora do Terraform (o valor fica fora deste repositório público). Sem
-    # isto, o Terraform tirava-a. Sai quando houver default_tags.
-    ignore_changes = [tags, tags_all]
   }
 }

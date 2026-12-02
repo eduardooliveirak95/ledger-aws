@@ -43,9 +43,6 @@ resource "aws_apigatewayv2_api" "this" {
     allow_headers = ["authorization", "content-type"]
     max_age       = 3600 # o browser guarda a resposta do CORS durante 1 hora
   }
-
-  # A tag que o SAM punha. Fica por agora porque tirá-la era uma alteração no import (Fase 6).
-  tags = { "httpapi:createdBy" = "SAM" }
 }
 
 # Todas as rotas exigem um JWT válido do Cognito: pedidos sem token recebem 401 antes de a função sequer correr.
@@ -91,8 +88,6 @@ resource "aws_apigatewayv2_stage" "default" {
     throttling_burst_limit = 20 # protege a fatura se alguém martelar o URL
     throttling_rate_limit  = 10 # máximo de 10 pedidos por segundo em média
   }
-
-  tags = { "httpapi:createdBy" = "SAM" }
 }
 
 # Autoriza o API Gateway a chamar a função de cada rota: só esta API, em qualquer stage, e só esse método e caminho (um

@@ -6,6 +6,15 @@ provider "aws" {
   region = "eu-west-1"
   # Proteção contra a conta errada: com outras credenciais, o Terraform recusa-se a correr.
   allowed_account_ids = [var.account_id]
+
+  # Tags em todos os recursos que as aceitam: na consola, dizem de que projeto é cada recurso e de onde é gerido (não se
+  # muda à mão); na faturação, separam os custos do Ledger, se a tag Project for ativada nas "cost allocation tags".
+  default_tags {
+    tags = {
+      Project   = "ledger"
+      ManagedBy = "terraform/envs/prod"
+    }
+  }
 }
 
 locals {
