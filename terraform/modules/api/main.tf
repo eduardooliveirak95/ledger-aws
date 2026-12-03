@@ -114,28 +114,26 @@ module "api_function" {
   code          = var.code
 
   policies = {
-    # Permissões mínimas: ler/escrever SÓ nesta tabela (a DynamoDBCrudPolicy do SAM).
+    # Ler e escrever SÓ nesta tabela, e só com as ações que o código usa (a DynamoDBCrudPolicy do SAM dava mais 5, entre
+    # elas o Scan, que lê a tabela inteira, e os índices, que a tabela não tem).
     ApiFunctionRolePolicy0 = jsonencode({
+      Version = "2012-10-17"
       Statement = [{
+        Effect = "Allow"
         Action = [
           "dynamodb:GetItem",
-          "dynamodb:DeleteItem",
           "dynamodb:PutItem",
-          "dynamodb:Scan",
+          "dynamodb:DeleteItem",
           "dynamodb:Query",
-          "dynamodb:UpdateItem",
           "dynamodb:BatchWriteItem",
-          "dynamodb:BatchGetItem",
-          "dynamodb:DescribeTable",
-          "dynamodb:ConditionCheckItem",
         ]
-        Effect   = "Allow"
-        Resource = [var.table_arn, "${var.table_arn}/index/*"]
+        Resource = var.table_arn
       }]
     })
     # Só leitura: ao ligar o "Backup diário", ver se o email da conta já está verificado no SES, para avisar a pessoa (o SES
-    # em modo de testes só envia para emails verificados). Não envia emails.
+    # em modo de testes só envia para emails verificados). Não envia emails. Vê o endereço e o domínio, por isso identity/*.
     ApiFunctionRolePolicy1 = jsonencode({
+      Version = "2012-10-17"
       Statement = [{
         Effect   = "Allow"
         Action   = "ses:GetEmailIdentity"
@@ -164,6 +162,7 @@ module "admin_function" {
 
   policies = {
     AdminFunctionRolePolicy0 = jsonencode({
+      Version = "2012-10-17"
       Statement = [
         {
           Effect    = "Allow"

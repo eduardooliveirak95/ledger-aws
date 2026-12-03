@@ -1,6 +1,5 @@
-# Uma função Lambda como o SAM a fazia (AWS::Serverless::Function): a função, a role dela (com a política gerida
-# AWSLambdaBasicExecutionRole, que só deixa escrever os logs, e as políticas inline de cada função) e o grupo de logs.
-# Os nomes vêm de fora: são os que o CloudFormation deu, e mudar o nome recriava a função e a role.
+# Uma função Lambda: a função, a role dela (com a permissão de escrever os logs da função e as políticas inline de cada
+# função) e o grupo de logs. Os nomes vêm de fora: são os que o CloudFormation deu, e mudar o nome recriava a função e a role.
 
 resource "aws_iam_role" "this" {
   name = var.role_name
@@ -15,12 +14,23 @@ resource "aws_iam_role" "this" {
   })
 }
 
-resource "aws_iam_role_policy_attachment" "logs" {
-  role       = aws_iam_role.this.name
-  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+# Escrever os logs, só no grupo de logs desta função (a política gerida AWSLambdaBasicExecutionRole, que o SAM usava, deixava
+# escrever em qualquer grupo da conta e criar grupos novos). O grupo é do Terraform (abaixo): a função não precisa de o criar.
+resource "aws_iam_role_policy" "logs" {
+  name = "logs"
+  role = aws_iam_role.this.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+      Resource = "${aws_cloudwatch_log_group.this.arn}:*" # as streams do grupo (o arn do Terraform vem sem o :*)
+    }]
+  })
 }
 
-# As permissões de cada função, com os nomes que o SAM lhes deu (<Função>RolePolicy0, 1...).
+# As permissões de cada função, com os nomes que o SAM lhes deu (<Função>RolePolicy0, 1...). As ações de cada uma batem com
+# as chamadas que o backend faz (tests/test_iam.py).
 resource "aws_iam_role_policy" "this" {
   for_each = var.policies
 

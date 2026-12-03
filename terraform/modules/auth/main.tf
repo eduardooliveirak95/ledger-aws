@@ -91,6 +91,7 @@ module "post_login" {
   policies = {
     # Só gravar, e só nas partições dos logins (nunca nos dados de um utilizador).
     PostLoginFunctionRolePolicy0 = jsonencode({
+      Version = "2012-10-17"
       Statement = [{
         Effect   = "Allow"
         Action   = ["dynamodb:PutItem", "dynamodb:UpdateItem"]

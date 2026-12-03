@@ -6,7 +6,8 @@ provider "aws" {
   # Proteção contra a conta errada: com outras credenciais, o Terraform recusa-se a correr.
   allowed_account_ids = [var.account_id]
 
-  # Tags em todos os recursos que as aceitam (como no envs/prod): o ManagedBy diz que estes só mudam à mão, no CloudShell.
+  # Tags em todos os recursos que as aceitam (como no envs/prod): o ManagedBy diz que vêm do terraform/bootstrap (aplicado
+  # à mão, no CloudShell, e não pelo deploy).
   default_tags {
     tags = {
       Project   = "ledger"
