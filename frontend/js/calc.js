@@ -1714,13 +1714,15 @@ function periodTx(p) { return D.transactions.filter(t => t.date >= p.start && t.
 /**
  * "Para onde foi o dinheiro" (o diagrama de fluxo do Resumo do ano): de onde veio o dinheiro e para onde foi. totals é o
  * flowTotals do período; inCats e outCats as categorias das entradas e dos gastos ({ category, amount }, do maior para o menor,
- * como as do yearSummary). À esquerda (sources), as entradas por categoria (as maxIn maiores; com mais, as últimas juntas em
+ * como as do yearSummary). À esquerda (sources), as entradas por categoria (até maxIn; com mais, as mais pequenas juntas em
  * "Outras entradas") e, se os gastos, o investido e o amortizado passaram o que entrou, "Do que já tinhas" (o que saiu das
  * contas); à direita (targets), os gastos por categoria (o mesmo com maxOut, em "Outros gastos"), o investido, o amortizado e
- * "Ficou nas contas" (o que sobrou). Os dois lados somam total. Cada um: { label, amount, kind }, com kind in, stock, out,
- * invested, amortized ou kept. Sem entradas nem gastos, null.
+ * "Ficou nas contas" (o que sobrou). Os limites são altos para quase todas as categorias aparecerem uma a uma, mesmo as de
+ * valores baixos, e o "Outros gastos" ficar só com as mais pequenas (com 5, escondia demais); o diagrama cresce em altura.
+ * Os dois lados somam total. Cada um: { label, amount, kind }, com kind in, stock, out, invested, amortized ou kept. Sem
+ * entradas nem gastos, null.
  */
-function moneyFlow(totals, inCats, outCats, maxIn = 4, maxOut = 6) {
+function moneyFlow(totals, inCats, outCats, maxIn = 8, maxOut = 15) {
   const top = (cats, max, kind, rest) => {
     const list = cats.filter(c => c.amount > 0), shown = list.length > max ? list.slice(0, max - 1) : list;
     const other = round2(list.slice(shown.length).reduce((sum, c) => sum + c.amount, 0));

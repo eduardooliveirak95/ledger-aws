@@ -178,6 +178,21 @@ test('para onde foi o dinheiro: entradas de um lado, gastos, investido e o que f
   // com menos lugares, as categorias mais pequenas juntam-se
   const small = run('moneyFlow(t, i, o, 1, 3)', { t: r.totals, i: r.inCats, o: r.outCats });
   assert.deepEqual(small.targets.slice(0, 3).map(x => [x.label, x.amount]), [['Habitação', 7500], ['Supermercado', 3100], ['Outros gastos', 2950]]);
+  // por omissão, até 8 categorias de entradas e 15 de gastos aparecem uma a uma, mesmo as de valores baixos; com mais, só as
+  // mais pequenas se juntam em "Outras entradas" / "Outros gastos"
+  const cats = n => Array.from({ length: n }, (_, k) => ({ category: `C${k + 1}`, amount: (n - k) * 10 }));
+  const sides = (nIn, nOut) => {
+    const i = cats(nIn), o = cats(nOut), sum = l => l.reduce((s, c) => s + c.amount, 0);
+    const g = run('moneyFlow(t, i, o)', { t: { in: sum(i), out: sum(o), invested: 0, amortized: 0 }, i, o });
+    return [g.sources.filter(x => x.kind === 'in'), g.targets.filter(x => x.kind === 'out')];
+  };
+  const [in8, out15] = sides(8, 15);
+  assert.deepEqual([in8.length, out15.length], [8, 15]);
+  assert.deepEqual([in8.at(-1).label, out15.at(-1).label], ['C8', 'C15']);
+  const [in9, out16] = sides(9, 16);
+  assert.deepEqual(in9.slice(-2).map(x => [x.label, x.amount]), [['C7', 30], ['Outras entradas', 30]]);
+  assert.deepEqual(out16.slice(-2).map(x => [x.label, x.amount]), [['C14', 30], ['Outros gastos', 30]]);
+  assert.deepEqual([in9.length, out16.length], [8, 15]);
   // gastar mais do que entrou: a diferença vem do que já havia nas contas
   const more = run('moneyFlow(t, i, o)', { t: { in: 100, out: 120, invested: 20, amortized: 10 },
     i: [{ category: 'Salário', amount: 100 }], o: [{ category: 'Casa', amount: 120 }] });
