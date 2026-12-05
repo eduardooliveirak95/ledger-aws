@@ -107,6 +107,13 @@ test('o plano cria a conta, adivinha as categorias e junta a transferência entr
   ]);
 });
 
+test('as compras nas grandes cadeias de eletrónica vão para "Tecnologia", que está nas categorias sugeridas', () => {
+  const cat = d => run('categorize({ description: d, amount: -59.9, bankCategory: "" }, new Map())', { d });
+  for (const d of ['WORTEN ONLINE', 'COMPRA 0000 FNAC', 'MEDIA MARKT', 'PCDIGA', 'RADIO POPULAR']) assert.equal(cat(d), 'Tecnologia', d);
+  assert.equal(cat('SUPERMERCADO EXEMPLO'), 'Supermercado');
+  assert.ok(run('CATEGORIES.out.includes("Tecnologia") && !CATEGORIES.in.includes("Tecnologia")'));
+});
+
 test('a conta do extrato é a que tem o nome sugerido ou, senão, a única que acaba no produto', () => {
   const account = (id, name) => ({ id, kind: 'account', name, opening_balance: 0, opening_date: '2026-01-01' });
   const choice = () => run('planBankImport([parseStatementCsv(a)])', { a: ORDEM }).accounts[0].choice;

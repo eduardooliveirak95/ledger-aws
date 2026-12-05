@@ -267,6 +267,7 @@ const BANK_RULES = {
     [/cepsa|galp|repsol|^prio|^bp|shell|combustiv/, 'Combustível'],
     [/nowo|^meo|vodafone|^nos|digimobil/, 'Telecomunicações'],
     [/supermercado|hipermercado|continente|pingodoce|lidl|minipreco|intermarche|aldi|mercadona|auchan|^spar/, 'Supermercado'],
+    [/worten|fnac|mediamarkt|pcdiga|radiopopular/, 'Tecnologia'],      // grandes cadeias de eletrónica e informática
     [/^a\d{1,2}$|viaverde|brisa|ascendi|portagem|metro|comboio|autocarro|^bolt|^uber(?!eats)|taxi|estaciona/, 'Transportes'],
     [/restaur|burger|tasca|pizz|sushi|mcdonald|^kfc|glovo|ubereats|pastelaria|padaria|cafe|snack|churrasq|kebab|grill/, 'Restauração'],
     [/farmacia|clinica|hospital|^cuf|luzsaude|dentar|medic/, 'Saúde'],
@@ -545,7 +546,7 @@ function bankPreviewHTML(plan) {
   for (const t of tx.filter(t => t.category === 'Outros')) other[t.description] = (other[t.description] || 0) + 1;
   const top = Object.entries(other).sort((a, b) => b[1] - a[1]).slice(0, 6);
   return `${accounts}
-    <b>${tx.length} movimentos novos</b>${transfers ? ` · ${transfers} transferência(s) entre as tuas contas` : ''}${plan.skipped ? ` · ${plan.skipped} já existiam (ignorados)` : ''}<br>
+    <b>${plural(tx.length, 'movimento novo', 'movimentos novos')}</b>${transfers ? ` · ${plural(transfers, 'transferência', 'transferências')} entre as tuas contas` : ''}${plan.skipped ? ` · ${plan.skipped} já ${plan.skipped === 1 ? 'existia (ignorado)' : 'existiam (ignorados)'}` : ''}<br>
     <span class="modal-hint">Saídas por categoria: ${Object.entries(cats).sort((a, b) => b[1].v - a[1].v).map(([c, x]) => `${esc(c)} ${eurShort(x.v)}`).join(' · ') || '—'}</span>
     ${top.length ? `<br><span class="modal-hint">Ficam em «Outros» (${Object.values(other).reduce((s, n) => s + n, 0)}): ${top.map(([d, n]) => `${esc(d)}${n > 1 ? ' ×' + n : ''}`).join(', ')}.
       Se mudares a categoria de um, os próximos com o mesmo descritivo seguem-na.</span>` : ''}`;

@@ -156,7 +156,7 @@ function exportAll() {
     download(`ledger-${FORMATS[f].label.toLowerCase()}-${todayISO()}.csv`, toCSV(FORMATS[f].header, rows));
     files++;
   }
-  toast(files ? `Backup: ${files} ficheiro(s) descarregado(s)` : 'Ainda não há dados', !files);
+  toast(files ? `Backup: ${plural(files, 'ficheiro descarregado', 'ficheiros descarregados')}` : 'Ainda não há dados', !files);
 }
 
 // Descarrega um modelo vazio (só com as linhas de exemplo) para preencher no Excel
@@ -714,9 +714,9 @@ function openImport(defaultFormat) {
       for (const it of plan.items) counts[it.kind] = (counts[it.kind] || 0) + 1;
       const label = { account: 'contas', transaction: 'movimentos', inv_move: 'aportes/resgates', valuation: 'valores mensais', loan_balance: 'saldos de crédito', property: 'imóveis' };
       const newP = [
-        plan.newAccounts.size && `${plan.newAccounts.size} conta(s) nova(s): ${[...plan.newAccounts.values()].map(a => esc(a.name)).join(', ')}`,
-        plan.newInvestments.size && `${plan.newInvestments.size} investimento(s) novo(s): ${[...plan.newInvestments.values()].map(a => esc(a.name)).join(', ')}`,
-        plan.newLoans.size && `${plan.newLoans.size} crédito(s) novo(s): ${[...plan.newLoans.values()].map(a => esc(a.name)).join(', ')}`,
+        plan.newAccounts.size && `${plural(plan.newAccounts.size, 'conta nova', 'contas novas')}: ${[...plan.newAccounts.values()].map(a => esc(a.name)).join(', ')}`,
+        plan.newInvestments.size && `${plural(plan.newInvestments.size, 'investimento novo', 'investimentos novos')}: ${[...plan.newInvestments.values()].map(a => esc(a.name)).join(', ')}`,
+        plan.newLoans.size && `${plural(plan.newLoans.size, 'crédito novo', 'créditos novos')}: ${[...plan.newLoans.values()].map(a => esc(a.name)).join(', ')}`,
       ].filter(Boolean);
       const formatLabel = { legacy: 'versão antiga da app', broker_tx: 'Corretora: transações (compras e vendas)',
         broker_portfolio: 'Corretora: portefólio numa data' }[plan.format] || FORMATS[plan.format].label;
@@ -725,7 +725,7 @@ function openImport(defaultFormat) {
       box.innerHTML = `<b>Formato:</b> ${formatLabel}<br>${monthField}
         ${Object.entries(counts).map(([k, v]) => `${v} ${label[k]}`).join(' · ') || 'Nenhuma linha com dados'}<br>
         ${newP.map(x => '+ ' + x).join('<br>')}
-        ${plan.errors.length ? `<div class="err" style="margin-top:6px">${plan.errors.length} linha(s) com erro, serão ignoradas:<br>${plan.errors.slice(0, 8).map(esc).join('<br>')}${plan.errors.length > 8 ? '<br>…' : ''}</div>` : ''}`;
+        ${plan.errors.length ? `<div class="err" style="margin-top:6px">${plural(plan.errors.length, 'linha', 'linhas')} com erro, ${plan.errors.length === 1 ? 'será ignorada' : 'serão ignoradas'}:<br>${plan.errors.slice(0, 8).map(esc).join('<br>')}${plan.errors.length > 8 ? '<br>…' : ''}</div>` : ''}`;
       $('#imp-go').disabled = !plan.items.length && !plan.newAccounts.size && !plan.newInvestments.size && !plan.newLoans.size;
     } catch (e) {
       plan = null;
@@ -760,7 +760,7 @@ function openImport(defaultFormat) {
             modal.close();
             // o saldo no fim de cada extrato bate com o da app? (importBalanceChecks no bank.js) Se não, explica numa janela
             const checks = importBalanceChecks(plan), wrong = checks.filter(c => !c.ok);
-            toast(`Importado: ${r.saved} movimentos${r.updated ? `, ${r.updated} transferências ligadas` : ''}${r.skipped ? `, ${r.skipped} repetidos ignorados` : ''}${r.parents ? `, ${r.parents} conta(s) criada(s)` : ''}${
+            toast(`Importado: ${plural(r.saved, 'movimento', 'movimentos')}${r.updated ? `, ${plural(r.updated, 'transferência ligada', 'transferências ligadas')}` : ''}${r.skipped ? `, ${plural(r.skipped, 'repetido ignorado', 'repetidos ignorados')}` : ''}${r.parents ? `, ${plural(r.parents, 'conta criada', 'contas criadas')}` : ''}${
               checks.length && !wrong.length ? ' · o saldo bate com o banco ✓' : ''}`);
             if (wrong.length) {
               modal.open({ title: 'O saldo não bate com o banco', body: `<div class="modal-hint" style="font-size:13px;color:var(--text)">${wrong.map(c =>

@@ -160,9 +160,9 @@ function renderAdmin() {
   const st = adminStats(users, logins);
 
   $('#adm-total').textContent = st.total;
-  $('#adm-total-sub').textContent = [`${st.admins} admin`, st.disabled ? `${st.disabled} desativada(s)` : ''].filter(Boolean).join(' · ');
+  $('#adm-total-sub').textContent = [`${st.admins} admin`, st.disabled ? plural(st.disabled, 'desativada', 'desativadas') : ''].filter(Boolean).join(' · ');
   $('#adm-week').textContent = st.week;
-  $('#adm-week-sub').textContent = `de ${st.total} utilizador(es)`;
+  $('#adm-week-sub').textContent = `de ${plural(st.total, 'utilizador', 'utilizadores')}`;
   $('#adm-never').textContent = st.never;
   $('#adm-last').textContent = st.last ? sinceLabel(st.last.at) : '—';
   $('#adm-last-sub').textContent = st.last ? `${st.last.email} · ${dateTimeLabel(st.last.at)}` : 'ainda nenhum login registado';

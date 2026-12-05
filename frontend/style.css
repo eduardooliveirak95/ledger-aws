@@ -309,6 +309,27 @@ body { padding-left: var(--side-w); }
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .toolbar-left, .toolbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
+/* Os filtros dos Movimentos: no PC o invólucro não conta para a disposição (ficam à vista, como os outros); no telemóvel
+   ficam recolhidos no botão "Filtros (N)" (ver o @media de 520 px) */
+.mov-filters { display: contents; }
+.toolbar .filters-toggle { display: none; }   /* (com .toolbar, para ganhar ao display do .btn, que vem depois) */
+.filters-toggle.active { border-color: var(--accent); color: var(--accent); }
+/* O menu "Mais" dos Movimentos: parece um botão e abre uma lista para a direita (há sempre o "Importar" e o "+ Movimento" à
+   direita dele; para a esquerda podia ficar por cima da barra lateral ou sair do ecrã) */
+details.multi.more-menu > summary {
+  padding: 8px 30px 8px 14px; background: var(--surface2); border: 1px solid var(--border2); border-radius: var(--pill);
+  font-size: 12px; font-weight: 600;
+}
+details.multi.more-menu > summary::after { right: 12px; }
+details.multi.more-menu > summary:hover { border-color: var(--accent); color: var(--accent); }
+.more-menu .multi-panel { min-width: 210px; gap: 2px; padding: 6px; }
+/* Opções de uma lista (o menu "Mais" e a categoria na tabela): uma por linha, realçada ao passar */
+.menu-item, .cat-opt {
+  text-align: left; background: none; border: 0; border-radius: 6px; padding: 8px 10px; font: inherit; font-size: 13px;
+  color: var(--text); cursor: pointer; white-space: nowrap;
+}
+.menu-item:hover, .menu-item:focus-visible, .cat-opt:hover, .cat-opt:focus-visible { background: var(--surface2); outline: none; }
+
 .period-picker { display: flex; align-items: center; gap: 8px; }
 .period-label { min-width: 150px; text-align: center; font-family: var(--font-num); font-size: 13px; }
 .seg { display: flex; background: var(--field); border: 1px solid var(--border); border-radius: var(--pill); padding: 2px; }
@@ -436,6 +457,19 @@ table.data tr.due-person th.num { font-family: var(--font-num); }
 /* por baixo da descrição, numa linha própria (a descrição corta-se com reticências; isto não) */
 .desc-extra { white-space: normal; display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
 .chip.tag { text-decoration: none; cursor: pointer; }
+/* Mudar a categoria na tabela dos Movimentos (openCatPicker): a categoria é um botão e a lista abre fixa no ecrã, por cima de
+   tudo (dentro da tabela, que desliza, ficava cortada) */
+.chip.cat-btn { cursor: pointer; font-family: inherit; line-height: inherit; }
+.chip.cat-btn:hover, .chip.cat-btn[aria-expanded="true"] { color: var(--text); border-color: var(--accent); }
+.cat-pop {
+  position: fixed; z-index: 70; width: 240px; max-height: min(360px, calc(100vh - 16px)); display: flex; flex-direction: column;
+  gap: 8px; padding: 10px; background: var(--surface); border: 1px solid var(--border2); border-radius: 10px; box-shadow: var(--shadow-pop);
+}
+.cat-pop input.inline { width: 100%; max-width: none; }
+.cat-pop-list { display: flex; flex-direction: column; overflow-y: auto; min-height: 0; }
+.cat-opt[hidden] { display: none; }
+.cat-opt.active { font-weight: 700; color: var(--accent); }
+.cat-opt.active::after { content: ' ✓'; }
 .chip.tag:hover { color: var(--text); }
 .badge.due { background: color-mix(in srgb, var(--warn) 15%, transparent); color: var(--warn); }
 .badge { display: inline-block; padding: 2px 7px; border-radius: 4px; font-size: 10px; font-weight: 700; letter-spacing: .05em; text-transform: var(--caps); }
@@ -750,6 +784,12 @@ table.grid-edit .num { font-family: var(--font-num); text-align: right; color: v
   .loan-meta { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 520px) {
+  /* Movimentos: os filtros recolhidos no botão "Filtros (N)", que os abre por baixo, um por linha */
+  .toolbar .filters-toggle { display: inline-flex; }
+  .mov-filters { display: none; }
+  .mov-filters.open { display: flex; flex-direction: column; align-items: stretch; gap: 8px; width: 100%; }
+  .mov-filters.open > select, .mov-filters.open > input.search { width: 100%; max-width: none; }
+  .mov-filters.open details.multi > summary { display: block; }
   /* Página inicial: um cartão por linha, mais baixos */
   .home-grid { grid-template-columns: 1fr; gap: 12px; margin-top: 12px; }
   .home-card { min-height: 0; padding: 18px 20px; }

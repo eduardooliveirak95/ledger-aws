@@ -114,6 +114,15 @@ function accountOptions(keepIds = [], all = false) {
     .map(a => ({ value: a.id, label: a.archived ? `${a.name} (fechada)` : a.name }));
 }
 /**
+ * A conta que vem escolhida num movimento novo, entre as opções de accountOptions: a que está filtrada nos Movimentos, senão a
+ * do último movimento novo gravado neste aparelho (last; ver LAST_ACCOUNT_KEY no app.js), senão a 1.ª da lista. Uma conta que
+ * entretanto foi apagada ou fechada não está nas opções e passa à seguinte.
+ */
+function defaultAccount(options, filtered, last) {
+  const has = id => id && options.some(o => o.value === id);
+  return has(filtered) ? filtered : has(last) ? last : options[0]?.value;
+}
+/**
  * Ao fechar uma conta com dinheiro: a transferência que a deixa a 0 € (o saldo final, com todos os movimentos) para a conta
  * targetId, com a data date. Com saldo negativo, o dinheiro vem da targetId. null se o saldo já for 0 ou sem targetId.
  * edit = o que muda na conta na mesma gravação ({ opening_balance, name }): o saldo inicial novo entra na conta (senão a conta
@@ -428,6 +437,11 @@ function movFilterState(f) {
 function movFilterEmpty({ account = '', catIn = [], catOut = [], search = '' }) {
   return !account && !catIn.length && !catOut.length && !String(search).trim();
 }
+/** Quantos filtros estão a filtrar (a conta, as entradas, as saídas e a pesquisa contam um cada): o número do botão
+ *  "Filtros (N)" dos Movimentos no telemóvel. */
+function movFilterCount({ account = '', catIn = [], catOut = [], search = '' }) {
+  return [account, catIn.length, catOut.length, String(search).trim()].filter(Boolean).length;
+}
 /** O filtro guardado igual aos filtros de agora (as categorias por qualquer ordem, a pesquisa sem espaços nas pontas), ou
  *  null: o que a app mostra como escolhido. Com dois iguais, o primeiro por nome. */
 function currentMovFilter(state) {
@@ -466,8 +480,9 @@ function totalsWithRate(txs, account) {
  *   ano    -> lastYear: o mesmo período do ano anterior (no ano atual, de janeiro até ao mesmo mês)
  *   sempre -> nada
  * No mês atual (ou no último mês do ano atual), os meses com que se compara só contam até ao mesmo dia do mês,
- * para não comparar meio mês com meses inteiros. Cada comparação é { short, title, totals } (short = texto curto
- * para o cartão, title = a explicação completa; na média, os totais são por mês) ou null.
+ * para não comparar meio mês com meses inteiros. Cada comparação é { short, of, title, totals } (short = texto curto
+ * para o cartão, "face à média"; of = o mesmo para "16× a média", ver changeLabel; title = a explicação completa; na média,
+ * os totais são por mês) ou null.
  */
 function movComparison(mode, anchor, filters) {
   const first = firstTxMonth(), now = thisMonth(), out = { avg: null, lastYear: null };
@@ -482,23 +497,35 @@ function movComparison(mode, anchor, filters) {
     const months = monthRange(from, to).length;
     if (months) {
       const t = sum(from, to, upToDay);
-      out.avg = { short: 'à média', title: `${months === 1 ? 'O mês anterior' : `Média dos ${months} meses anteriores`}${upTo}`,
+      out.avg = { short: 'à média', of: 'a média', title: `${months === 1 ? 'O mês anterior' : `Média dos ${months} meses anteriores`}${upTo}`,
         totals: { ...t, in: t.in / months, out: t.out / months, net: t.net / months } };
     }
     const ly = addMonths(anchor, -12);
-    if (ly >= first) out.lastYear = { short: `a ${monthShort(ly)}`, title: `${monthLabel(ly)}${upTo}`, totals: sum(ly, ly, upToDay) };
+    if (ly >= first) out.lastYear = { short: `a ${monthShort(ly)}`, of: `o de ${monthShort(ly)}`, title: `${monthLabel(ly)}${upTo}`, totals: sum(ly, ly, upToDay) };
   } else {
     const y = Number(anchor.slice(0, 4)) - 1, end = current ? Number(now.slice(5)) : 12;
     const from = `${y}-01`, to = `${y}-${String(end).padStart(2, '0')}`;
     if (from >= first) {
+      const period = end === 12 ? y : `jan–${MONTHS_SHORT[end - 1]} ${y}`;
       out.lastYear = {
-        short: `a ${end === 12 ? y : `jan–${MONTHS_SHORT[end - 1]} ${y}`}`,
+        short: `a ${period}`, of: `o de ${period}`,
         title: end === 12 ? String(y) : `De janeiro a ${MONTHS_PT[end - 1]} de ${y} (${MONTHS_PT[end - 1]} só até ao dia ${day})`,
         totals: sum(from, to, t => ymOf(t.date) < to || upToDay(t)),
       };
     }
   }
   return out;
+}
+
+/**
+ * O texto da variação num cartão dos Movimentos, face a uma comparação c de movComparison. x = (atual − base) / base. Até
+ * +200%, a percentagem ("+35%" e "face à média"); acima disso, quantas vezes é ("16×" e "a média", "3,4×" e "o de out 25"),
+ * que se lê melhor do que "+1566%". { value, rest }
+ */
+function changeLabel(x, c) {
+  if (!(x > 2)) return { value: pct(x, 0), rest: `face ${c.short}` };
+  const r = 1 + x;
+  return { value: `${r < 10 ? String(Math.round(r * 10) / 10).replace('.', ',') : Math.round(r)}×`, rest: c.of };
 }
 
 // ════════ ORÇAMENTOS ════════
@@ -1523,7 +1550,7 @@ function closeMonth() { return addMonths(thisMonth(), -1); }
 
 /**
  * O fecho de um mês (por omissão o que acabou): o que falta para o dar por fechado e o resumo dele. É o cartão "Fecho do mês" da
- * página inicial e a janela do botão "✓ Fecho do mês" dos Movimentos. Os passos (só os que se aplicam; done = já está):
+ * página inicial e a janela do "✓ Fecho do mês" no menu "Mais" dos Movimentos. Os passos (só os que se aplicam; done = já está):
  *   - accounts: as contas abertas que já existiam no fim do mês, cada uma com a data do último movimento até lá (last, para se
  *     ver se falta importar o extrato) e se já foi dada por conferida (ok: extrato importado e saldo batido com o banco; marca-se
  *     à mão e fica no registo MCL_<mês>, igual em todos os aparelhos)

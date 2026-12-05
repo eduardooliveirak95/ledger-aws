@@ -283,6 +283,56 @@ async function runForms(browser, SITE) {
   check('formulários: o "Anular" repõe o movimento', await page.evaluate(() => D.transactions.length) === n &&
     (await toastText()).startsWith('Anulado'));
 
+  // a conta que vem escolhida num movimento novo é a do último gravado neste aparelho
+  await page.click('#tab-mov [data-action="tx-new"]');
+  await pause(page);
+  await page.selectOption('#modal select[id$="-account_id"]', POUP);
+  await page.locator('#modal input[id$="-amount"]').fill('4');
+  await page.locator('#modal input[id$="-description"]').fill('mercearia');
+  await pause(page, 150);
+  await page.click('#modal-footer button[type=submit]');
+  await pause(page, 500);
+  const savedAcc = posts.at(-1)?.items[0]?.account_id;
+  await page.click('#tab-mov [data-action="tx-new"]');
+  await pause(page);
+  const nextAcc = await page.inputValue('#modal select[id$="-account_id"]');
+  check('formulários: o movimento novo vem com a conta do último gravado', savedAcc === POUP && nextAcc === POUP, `${savedAcc} → ${nextAcc}`);
+  await page.keyboard.press('Escape');
+
+  // a barra dos Movimentos no PC: os filtros à vista (sem o botão "Filtros") e os botões menos usados no "Mais"
+  check('barra: no PC, os filtros à vista e os botões menos usados no "Mais"', await visible(page, '#mov-filter-account') &&
+    !(await visible(page, '#mov-filters-btn')) && !(await visible(page, '#tab-mov [data-action="budgets"]')));
+  await page.click('#mov-more > summary');
+  await pause(page, 150);
+  const moreShown = await visible(page, '#tab-mov [data-action="budgets"]');
+  await shot(page, 'movimentos-mais');
+  await page.click('#mov-more [data-action="mov-calendar"]');
+  await pause(page, 300);
+  check('barra: o "Mais" mostra os botões e, ao escolher um, abre a janela e fecha o menu', moreShown &&
+    /Calendário/.test(await page.textContent('#modal-title')) && !(await page.locator('#mov-more').evaluate(e => e.open)),
+    await page.textContent('#modal-title'));
+  await page.keyboard.press('Escape');
+  await pause(page, 200);
+
+  // mudar a categoria na tabela: carregar nela abre a lista (com a de agora marcada); escrever filtra e Enter grava logo;
+  // o "Anular" volta a pôr a de antes
+  const catBtn = page.locator('#mov-table tr:has(.badge.out) [data-cat-tx]').first();
+  const catTx = await catBtn.getAttribute('data-cat-tx'), catBefore = (await catBtn.textContent()).trim();
+  await catBtn.click();
+  await pause(page, 200);
+  const popOk = await visible(page, '.cat-pop') && (await page.textContent('.cat-pop .cat-opt.active')).trim() === catBefore;
+  await shot(page, 'categoria-na-tabela');
+  await page.fill('.cat-pop [data-cat-find]', 'tecno');
+  await page.press('.cat-pop [data-cat-find]', 'Enter');
+  await pause(page, 500);
+  const catSaved = posts.at(-1)?.items[0] || {};
+  check('tabela: carregar na categoria abre a lista e escolher grava logo', popOk && catSaved.id === catTx && catSaved.category === 'Tecnologia' &&
+    !(await visible(page, '.cat-pop')) && (await toastText()).startsWith('Categoria: «Tecnologia»'), JSON.stringify(catSaved));
+  await page.click('#toast button');
+  await pause(page, 500);
+  check('tabela: o "Anular" volta a pôr a categoria de antes', posts.at(-1)?.items[0]?.category === catBefore &&
+    (await toastText()).startsWith('Anulado'), posts.at(-1)?.items[0]?.category);
+
   // antes de a fechar, a conta tem previsão do fim do mês (a despesa fixa dela)
   await page.selectOption('#mov-filter-account', VELHA);
   await pause(page, 400);
@@ -540,6 +590,7 @@ async function runNews(browser, SITE) {
   await page.keyboard.press('Escape');
   await page.click('.home-card[data-go="mov"]');
   await pause(page, 500);
+  await page.click('#mov-more > summary');   // está no menu "Mais"
   await page.click('#tab-mov [data-action="close-open"]');
   await pause(page, 300);
   check('fecho do mês: o "✓ Fecho do mês" dos Movimentos mostra o mês fechado, com o resumo', await page.locator('#modal [data-close-modal]').count() === 1 &&
@@ -616,6 +667,20 @@ async function runNews(browser, SITE) {
   await pause(phone, 500);
   check('telemóvel: o registo rápido nos Movimentos', await visible(phone, '#quick-text') && await noHorizontalScroll(phone));
   await phone.locator('#quick-entry').screenshot({ path: path.join(OUT, 'telemovel-registo-rapido.png') });
+  // os filtros recolhidos no botão "Filtros", que os abre e diz quantos estão a filtrar; o "Mais" abre dentro do ecrã
+  check('telemóvel: os filtros recolhidos no botão "Filtros"', await visible(phone, '#mov-filters-btn') && !(await visible(phone, '#mov-filter-account')));
+  await phone.click('#mov-filters-btn');
+  await pause(phone, 200);
+  await phone.fill('#mov-search', 'mercearia');
+  await pause(phone, 500);
+  check('telemóvel: o botão abre os filtros e diz quantos estão a filtrar', await visible(phone, '#mov-filter-account') &&
+    (await phone.textContent('#mov-filters-btn')).trim() === 'Filtros (1)' && await noHorizontalScroll(phone), await phone.textContent('#mov-filters-btn'));
+  await phone.locator('#tab-mov .toolbar').screenshot({ path: path.join(OUT, 'telemovel-filtros.png') });
+  await phone.click('#mov-more > summary');
+  await pause(phone, 150);
+  check('telemóvel: o menu "Mais" abre dentro do ecrã', await phone.locator('#mov-more .multi-panel').evaluate(e => {
+    const r = e.getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth; }) && await noHorizontalScroll(phone));
+  await shot(phone, 'telemovel-mais');
   await phone.close();
 }
 const mobileSafeHome = '#sidebar .logo-btn';

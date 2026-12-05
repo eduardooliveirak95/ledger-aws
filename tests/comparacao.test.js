@@ -36,10 +36,12 @@ test('um mês passado: média dos 12 meses anteriores e o mesmo mês do ano ante
   load([...history('2025-09', '2026-10'), tx('2026-09-25', 'out', 500, 'Lazer')]);
   const c = cmp('month', '2026-09');
   assert.equal(c.avg.short, 'à média');
+  assert.equal(c.avg.of, 'a média');
   assert.equal(c.avg.title, 'Média dos 12 meses anteriores');
   assert.deepEqual([c.avg.totals.in, c.avg.totals.out, c.avg.totals.net], [2000, 1000, 1000]);
   assert.equal(c.avg.totals.rate, 0.5);
   assert.equal(c.lastYear.short, 'a set 25');
+  assert.equal(c.lastYear.of, 'o de set 25');
   assert.equal(c.lastYear.title, 'setembro 2025');
   assert.deepEqual([c.lastYear.totals.in, c.lastYear.totals.out], [2000, 1000]);
 });
@@ -67,6 +69,7 @@ test('um ano: o mesmo período do ano anterior (no ano atual, até ao mesmo dia 
   const c = cmp('year', '2026-01');
   assert.equal(c.avg, null);
   assert.equal(c.lastYear.short, 'a jan–out 2025');
+  assert.equal(c.lastYear.of, 'o de jan–out 2025');
   assert.equal(c.lastYear.title, 'De janeiro a outubro de 2025 (outubro só até ao dia 13)');
   assert.deepEqual([c.lastYear.totals.in, c.lastYear.totals.out], [20000, 9000]);
   // um ano passado compara com o ano inteiro anterior, se houver movimentos desde janeiro
@@ -83,4 +86,21 @@ test('"Sempre" não compara; os filtros também contam na comparação', () => {
   assert.deepEqual([c.avg.totals.in, c.avg.totals.out], [0, 40]);
   const s = cmp('month', '2026-09', { text: 'casa' });
   assert.deepEqual([s.avg.totals.in, s.avg.totals.out], [0, 1000]);
+});
+
+test('o texto da variação: a percentagem até +200%; acima, quantas vezes é ("16× a média")', () => {
+  const label = (x, c) => run('changeLabel(x, c)', { x, c });
+  const avg = { short: 'à média', of: 'a média' }, ly = { short: 'a out 25', of: 'o de out 25' };
+  assert.deepEqual(label(0.35, avg), { value: '+35%', rest: 'face à média' });
+  assert.deepEqual(label(-0.5, ly), { value: '−50%', rest: 'face a out 25' });
+  assert.deepEqual(label(2, avg), { value: '+200%', rest: 'face à média' });      // no limite, ainda em %
+  assert.deepEqual(label(2.4, ly), { value: '3,4×', rest: 'o de out 25' });
+  assert.deepEqual(label(4, avg), { value: '5×', rest: 'a média' });
+  assert.deepEqual(label(15.66, avg), { value: '17×', rest: 'a média' });        // 1566% a mais = 16,66 vezes
+  assert.deepEqual(label(NaN, avg), { value: '—', rest: 'face à média' });
+});
+
+test('plural: o número com a palavra no singular só quando é 1', () => {
+  assert.deepEqual(run('[plural(1, "movimento", "movimentos"), plural(0, "movimento", "movimentos"), plural(3, "conta nova", "contas novas")]'),
+    ['1 movimento', '0 movimentos', '3 contas novas']);
 });

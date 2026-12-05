@@ -9,7 +9,7 @@ const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 // Categorias sugeridas nos formulários de movimentos, por tipo (saída / entrada)
 const CATEGORIES = {
   out: ['Habitação', 'Supermercado', 'Restauração', 'Transportes', 'Combustível', 'Carro',
-        'Saúde', 'Educação', 'Lazer', 'Compras', 'Roupa', 'Viagens', 'Subscrições',
+        'Saúde', 'Educação', 'Lazer', 'Compras', 'Tecnologia', 'Roupa', 'Viagens', 'Subscrições',
         'Seguros', 'Impostos', 'Água / Luz / Gás', 'Telecomunicações', 'Animais', 'Presentes', 'Comissões bancárias', 'Levantamentos', 'Transferências out', 'Investimentos', 'Amortizações', 'Outros'],
   in: ['Salário', 'Subsídios', 'Freelance', 'Juros / Dividendos', 'Rendas', 'Reembolsos', 'Presentes', 'Vendas', 'Transferências in', 'Outros'],
 };
@@ -71,6 +71,9 @@ function pct(n, digits = 1) {
   if (!isFinite(n)) return '—';
   return (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n * 100).toFixed(digits).replace('.', ',') + '%';
 }
+// O número com a palavra no singular ou no plural: plural(1, 'movimento', 'movimentos') -> "1 movimento", com 0 ou 3 -> "3 movimentos"
+// (em vez de "movimento(s)")
+function plural(n, one, many) { return `${n} ${n === 1 ? one : many}`; }
 // Classe CSS para pintar valores: 'pos' (verde), 'neg' (vermelho) ou '' (praticamente zero)
 function signClass(n) { return n > 0.004 ? 'pos' : n < -0.004 ? 'neg' : ''; }
 // Número -> texto para meter num campo de formulário, com vírgula decimal e, com cêntimos, sempre 2 casas (12.5 -> "12,50")

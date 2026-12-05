@@ -5,7 +5,7 @@ App de finanças pessoais: as contas, os investimentos, os créditos e os imóve
 ## O que faz
 
 - **Página inicial:** o património líquido, os avisos do que precisa de atenção ("A ver"), o fecho do mês, as metas de poupança e a evolução mês a mês, com "Simular o futuro". Escolhes o que aparece em "✎ Personalizar a página inicial".
-- **Movimentos:** entradas, saídas e transferências, com a categoria sugerida pela descrição, orçamentos, etiquetas, o que te devem ("A receber"), despesas fixas, um calendário do mês e a previsão do saldo no fim do mês.
+- **Movimentos:** entradas, saídas e transferências, com a categoria sugerida pela descrição (para a mudar, carregas nela na tabela), orçamentos, etiquetas, o que te devem ("A receber"), despesas fixas, um calendário do mês e a previsão do saldo no fim do mês.
 - **Investimentos:** quanto investiste, quanto vale, o ganho e a rentabilidade por ano, a alocação com alvos e a simulação de uma venda.
 - **Créditos:** quanto deves e quanto foi juro, a taxa de esforço, e as simulações de amortizar (contra investir) e de a taxa subir.
 - **Património:** os imóveis, quanto valem e quanto deles já é teu.

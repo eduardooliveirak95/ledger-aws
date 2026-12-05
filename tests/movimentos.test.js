@@ -272,6 +272,11 @@ test('contas fechadas: só as abertas para escolher (e a do movimento antigo); f
     assert.deepEqual(run('accountOptions()'), [{ value: NEW, label: 'Banco novo' }, { value: ACC, label: 'Conta à ordem' }]);
     assert.deepEqual(run('accountOptions([old])', { old: OLD }).map(o => o.label), ['Banco antigo (fechada)', 'Banco novo', 'Conta à ordem']);
     assert.equal(run('accountOptions([], true).length'), 3);
+    // a conta que vem num movimento novo: a filtrada, senão a última usada neste aparelho, senão a 1.ª; uma fechada ou apagada
+    // não está nas opções e passa à seguinte
+    const pick = (filtered, last) => run('defaultAccount(accountOptions(), f, l)', { f: filtered, l: last });
+    assert.deepEqual([pick(ACC, NEW), pick('', ACC), pick('', ''), pick('', OLD), pick('', 'ACC_000000000999'), pick(OLD, ACC)],
+      [ACC, ACC, NEW, NEW, NEW, ACC]);
     // a conta fechada continua a contar nos totais e no saldo (o histórico não muda por fechar)
     const total = run('totalAccountsBalance()');
     run('D.accounts = D.accounts.map(a => ({ ...a, archived: false }))');
@@ -319,6 +324,9 @@ test('filtros guardados: os campos a gravar, aplicar (sem a conta apagada), qual
     // sem nada escolhido não há nada para guardar nem filtro aplicado
     const none = { account: '', catIn: [], catOut: [], search: '  ' };
     assert.deepEqual([run('movFilterEmpty(s)', { s: none }), run('movFilterEmpty(s)', { s: now }), run('currentMovFilter(s)', { s: none })], [true, false, null]);
+    // o número do botão "Filtros (N)" no telemóvel: a conta, as entradas, as saídas e a pesquisa contam um cada
+    assert.deepEqual([run('movFilterCount(s)', { s: none }), run('movFilterCount(s)', { s: now }),
+      run('movFilterCount(s)', { s: { ...none, catIn: ['Salário', 'Vendas'] } })], [0, 3, 1]);
     // o mesmo nome, sem ligar a maiúsculas nem acentos, para gravar por cima
     assert.deepEqual([run('movFilterNamed("restauracao")?.id'), run('movFilterNamed("outro")')], ['MFL_000000000001', null]);
   } finally {

@@ -739,7 +739,7 @@ function homeLayoutModal() {
   ] });
 }
 
-// ── fecho do mês (cartão da página inicial e janela do botão "✓ Fecho do mês" dos Movimentos; monthClose no calc.js) ──
+// ── fecho do mês (cartão da página inicial e janela do "✓ Fecho do mês" no menu "Mais" dos Movimentos; monthClose no calc.js) ──
 // No início de cada mês, o que falta para dar por fechado o mês que acabou: marcar as contas com o extrato importado e o saldo
 // conferido, os valores dos investimentos e os saldos dos créditos, o "a receber" e os movimentos em "Outros"; e o resumo do mês.
 // O cartão aparece desde o dia 1 até se carregar em "Fechar <mês>" (o registo MCL_<mês> fica com closed); a janela abre qualquer
@@ -1045,6 +1045,14 @@ $$('#mov-period-nav .nav-btn').forEach(b => b.addEventListener('click', () => {
   S.movAnchor = addMonths(S.movAnchor, Number(b.dataset.step) * (S.movMode === 'year' ? 12 : 1));
   renderMovements();
 }));
+// No telemóvel: mostrar ou esconder os filtros (no PC estão sempre à vista e o botão não aparece)
+$('#mov-filters-btn').addEventListener('click', e => {
+  const open = $('#mov-filters').classList.toggle('open');
+  e.currentTarget.setAttribute('aria-expanded', String(open));
+});
+// O menu "Mais": fecha depois de escolher (o botão faz o que diz pelo encaminhamento dos cliques, mais abaixo)
+$('#mov-more').addEventListener('click', e => { if (e.target.closest('[data-action]')) $('#mov-more').open = false; });
+
 // Filtros por conta e por categoria
 $('#mov-filter-account').addEventListener('change', e => { S.movAccount = e.target.value; renderMovements(); });
 // Pesquisa: redesenha 200 ms depois de se parar de escrever (para não redesenhar a cada tecla)
@@ -1154,6 +1162,10 @@ function renderMovements() {
   S.movCatIn = renderCatFilter($('#mov-filter-in'), 'movCatIn', 'Entradas', catsIn, activeOut);
   S.movCatOut = renderCatFilter($('#mov-filter-out'), 'movCatOut', 'Saídas', catsOut, activeIn);
   renderSavedFilters();
+  // o botão dos filtros (só no telemóvel): quantos estão a filtrar, a cor do destaque quando há algum
+  const nFilters = movFilterCount(movFilterNow());
+  $('#mov-filters-btn').textContent = nFilters ? `Filtros (${nFilters})` : 'Filtros';
+  $('#mov-filters-btn').classList.toggle('active', nFilters > 0);
 
   // Período escolhido e os movimentos que lhe pertencem
   const { from, to } = periodBounds(S.movMode, S.movAnchor);
@@ -1177,21 +1189,23 @@ function renderMovements() {
   $('#mov-rate-sub').textContent = putAside ? `inclui ${putAside}` : 'do que entrou, quanto não foi gasto';
   const countIn = txs.filter(t => txEffect(t, S.movAccount) > 0).length;
   const countOut = txs.filter(t => txEffect(t, S.movAccount) < 0 && !isSavingOut(t)).length;
-  $('#mov-in-sub').textContent = `${countIn} movimento(s)` + (nMonths > 1 ? ` · média ${eurShort(tot.in / nMonths)}/mês` : '');
-  $('#mov-out-sub').textContent = `${countOut} movimento(s)` + (nMonths > 1 ? ` · média ${eurShort(tot.out / nMonths)}/mês` : '')
+  $('#mov-in-sub').textContent = plural(countIn, 'movimento', 'movimentos') + (nMonths > 1 ? ` · média ${eurShort(tot.in / nMonths)}/mês` : '');
+  $('#mov-out-sub').textContent = plural(countOut, 'movimento', 'movimentos') + (nMonths > 1 ? ` · média ${eurShort(tot.out / nMonths)}/mês` : '')
     + (putAside ? ` · sem ${putAside}` : '');
   $('#mov-net-sub').textContent = tot.net >= 0 ? 'ficou nas contas' : 'saiu mais das contas do que entrou';
 
   // Comparação com a média dos meses anteriores e com o ano passado (movComparison; o título de cada linha diz com quê).
-  // Nos gastos, subir é mau (vermelho); nas entradas, no saldo e na taxa de poupança, subir é bom (verde).
+  // Nos gastos, subir é mau (vermelho); nas entradas, no saldo e na taxa de poupança, subir é bom (verde). Nas entradas e
+  // nos gastos, acima de +200% diz quantas vezes é ("16× a média", changeLabel).
   const cmp = [movComparison(S.movMode, S.movAnchor, filters)].flatMap(c => [c.avg, c.lastYear]).filter(Boolean);
   const change = (cur, base) => (base > 0 ? (cur - base) / base : NaN);
   const cmpLines = f => cmp.map(c => {
-    const r = f(c.totals);
-    return r ? `<div title="${esc(c.title)}"><span class="${r.cls}">${r.text}</span> face ${esc(c.short)}</div>` : '';
+    const r = f(c.totals, c);
+    return r ? `<div title="${esc(c.title)}"><span class="${r.cls}">${r.text}</span> ${esc(r.rest || `face ${c.short}`)}</div>` : '';
   }).join('');
-  $('#mov-in-cmp').innerHTML = cmpLines(b => { const x = change(tot.in, b.in); return isFinite(x) && { text: pct(x, 0), cls: signClass(x) }; });
-  $('#mov-out-cmp').innerHTML = cmpLines(b => { const x = change(tot.out, b.out); return isFinite(x) && { text: pct(x, 0), cls: signClass(-x) }; });
+  const changeLine = (x, c, cls) => { const l = changeLabel(x, c); return { text: l.value, rest: l.rest, cls }; };
+  $('#mov-in-cmp').innerHTML = cmpLines((b, c) => { const x = change(tot.in, b.in); return isFinite(x) && changeLine(x, c, signClass(x)); });
+  $('#mov-out-cmp').innerHTML = cmpLines((b, c) => { const x = change(tot.out, b.out); return isFinite(x) && changeLine(x, c, signClass(-x)); });
   $('#mov-net-cmp').innerHTML = cmpLines(b => { const x = round2(tot.net - b.net); return { text: eurSignedShort(x), cls: signClass(x) }; });
   $('#mov-rate-cmp').innerHTML = cmpLines(b => {
     const x = tot.in > 0 && isFinite(b.rate) ? Math.round((tot.saved / tot.in - b.rate) * 100) : NaN;
@@ -1305,6 +1319,7 @@ function renderMovements() {
   movSelectable = shown.filter(t => t.direction !== 'transfer').map(t => t.id);
   S.movSel = new Set(movSelectable.filter(id => S.movSel.has(id)));
   const got = refundsReceived(), targets = refundTargets();   // o que falta receber e os reembolsos (selos da descrição)
+  closeCatPicker();   // a lista de uma categoria ficava presa a um botão que já não existe
   $('#mov-table').innerHTML = rows.length ? `<table class="data">
     <thead><tr><th class="sel"><input type="checkbox" id="mov-sel-all" aria-label="Selecionar todos"></th><th>Data</th><th>Tipo</th><th>Conta</th><th>Categoria</th><th>Descrição</th><th class="num">Valor</th><th></th></tr></thead>
     <tbody>${shown.map(t => {
@@ -1316,7 +1331,8 @@ function renderMovements() {
         <td class="date">${dateLabel(t.date)}</td>
         <td><span class="badge ${t.direction}">${DIRECTION_LABEL[t.direction]}</span>${t.approx ? '<span class="badge approx" title="Valor aproximado">≈</span>' : ''}</td>
         <td class="muted">${acct}</td>
-        <td><span class="chip">${esc(t.category)}</span></td>
+        <td>${t.direction === 'transfer' ? `<span class="chip">${esc(t.category)}</span>`
+          : `<button type="button" class="chip cat-btn" data-cat-tx="${esc(t.id)}" aria-expanded="false" title="Mudar a categoria">${esc(t.category)}</button>`}</td>
         <td class="desc" title="${esc(t.description)}">${esc(t.description) || '<span class="muted">—</span>'}${(() => {
           const left = t.due > 0 && !t.due_paid ? round2(t.due - (got.get(t.id) || 0)) : 0, refund = refundOf(t, targets);
           const extra = (t.tags || []).map(x => `<a href="#" class="chip tag" data-tag="${esc(x)}" title="Ver os movimentos com esta etiqueta">#${esc(x)}</a>`).join('')
@@ -1349,7 +1365,7 @@ function renderBulk() {
   bar.classList.toggle('hidden', !sel.length);
   if (!sel.length) { S.movBulkCat = ''; return; }
   const dirs = new Set(sel.map(t => t.direction));
-  const count = `<span>${sel.length} selecionado(s)</span>`;
+  const count = `<span>${plural(sel.length, 'selecionado', 'selecionados')}</span>`;
   const actions = '<button class="btn" data-bulk-tag># Etiqueta…</button><button class="btn" data-bulk-cancel>Cancelar</button>';
   if (dirs.size > 1) {
     bar.innerHTML = `${count}<span class="note">Para mudar a categoria, escolhe só entradas ou só saídas (têm categorias diferentes)</span>${actions}`;
@@ -1403,12 +1419,88 @@ $('#mov-bulk').addEventListener('click', async e => {
     if (items.length) await saveItems(items);
     S.movSel.clear(); S.movBulkCat = '';
     renderMovements();
-    toast(`${n} movimento(s) em «${cat}»`);
+    toast(`${plural(n, 'movimento', 'movimentos')} em «${cat}»`);
   } catch (x) {
     toast(x.message, true);
     renderBulk();
   }
 });
+
+// ── mudar a categoria de um movimento na tabela (carregar na categoria) ──
+// Abre uma lista com as categorias desse tipo (entradas ou saídas; knownCategories), fixa no ecrã e por cima de tudo: dentro
+// da tabela, que desliza, ficava cortada. Escrever filtra a lista; Enter escolhe a que é igual ou a única que sobra, ou cria
+// a que se escreveu. Grava logo, com um "Anular" na mensagem. Mudar a categoria de um movimento importado também ensina as
+// próximas importações (learnedCategories no bank.js).
+let catPop = null;   // a lista aberta: { el, id (do movimento), btn (a categoria na tabela) }
+function closeCatPicker(focus = false) {
+  if (!catPop) return;
+  const { el, btn } = catPop;
+  catPop = null;
+  el.parentNode?.removeChild(el);
+  btn.setAttribute('aria-expanded', 'false');
+  if (focus && btn.isConnected) btn.focus();
+}
+// Por baixo da categoria ou, se não couber, por cima; sempre dentro do ecrã
+function placeCatPicker() {
+  const { el, btn } = catPop, r = btn.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
+  el.style.top = `${r.bottom + 4 + h <= innerHeight - 8 ? r.bottom + 4 : Math.max(8, r.top - 4 - h)}px`;
+  el.style.left = `${Math.max(8, Math.min(r.left, innerWidth - w - 8))}px`;
+}
+function openCatPicker(btn) {
+  const t = findById('transactions', btn.dataset.catTx), same = catPop?.id === t?.id;
+  closeCatPicker();
+  if (!t || same) return;   // carregar outra vez na mesma categoria fecha a lista
+  const cats = knownCategories(t.direction);
+  if (t.category && !cats.includes(t.category)) cats.push(t.category);
+  const el = document.createElement('div');
+  el.className = 'cat-pop';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-label', 'Mudar a categoria');
+  el.innerHTML = `<input class="inline" data-cat-find maxlength="60" placeholder="Procurar ou escrever outra…" aria-label="Procurar ou escrever outra categoria" autocomplete="off">
+    <div class="cat-pop-list">${cats.map(c => `<button type="button" class="cat-opt${c === t.category ? ' active' : ''}" data-cat-pick="${esc(c)}">${esc(c)}</button>`).join('')}</div>`;
+  document.body.appendChild(el);
+  catPop = { el, id: t.id, btn };
+  btn.setAttribute('aria-expanded', 'true');
+  placeCatPicker();
+  // a lista abre com a categoria de agora a meio e com o foco, não na caixa de texto (no telemóvel abria logo o teclado)
+  const list = el.querySelector('.cat-pop-list'), cur = el.querySelector('.cat-opt.active') || el.querySelector('.cat-opt');
+  if (cur) {
+    list.scrollTop = cur.offsetTop - list.offsetTop - (list.clientHeight - cur.offsetHeight) / 2;
+    cur.focus({ preventScroll: true });
+  }
+  el.addEventListener('click', e => { const b = e.target.closest('[data-cat-pick]'); if (b) pickCategory(t.id, b.dataset.catPick); });
+  el.addEventListener('input', e => {
+    const q = norm(e.target.value);
+    el.querySelectorAll('.cat-opt').forEach(b => { b.hidden = !!q && !norm(b.dataset.catPick).includes(q); });
+  });
+  el.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.preventDefault(); closeCatPicker(true); return; }
+    if (e.key !== 'Enter' || !e.target.matches('[data-cat-find]')) return;
+    e.preventDefault();
+    const typed = e.target.value.trim();
+    if (!typed) return;
+    const shown = [...el.querySelectorAll('.cat-opt:not([hidden])')].map(b => b.dataset.catPick);
+    pickCategory(t.id, shown.find(c => norm(c) === norm(typed)) || (shown.length === 1 ? shown[0] : typed.slice(0, 60)));
+  });
+}
+// Grava a categoria nova; o "Anular" volta a pôr a de antes (undo = é essa volta, sem outro "Anular")
+async function pickCategory(id, cat, undo = false) {
+  const t = findById('transactions', id);
+  closeCatPicker();
+  if (!t || !cat || t.category === cat) return;
+  const before = t.category;
+  try {
+    await saveItems([{ ...t, category: cat }]);
+    toast(undo ? `Anulado: de volta a «${cat}»` : `Categoria: «${cat}»`, false,
+      undo ? null : { label: 'Anular', onClick: () => pickCategory(id, before, true) });
+  } catch (x) { toast(x.message, true); }
+}
+$('#mov-table').addEventListener('click', e => { const b = e.target.closest('[data-cat-tx]'); if (b) openCatPicker(b); });
+// Fecha ao carregar fora; acompanha a categoria quando a página ou a tabela deslizam e quando a janela muda de tamanho (no
+// telemóvel, o teclado que abre ao escrever muda o tamanho: fechar aí não deixava escrever)
+document.addEventListener('click', e => { if (catPop && !catPop.el.contains(e.target) && !catPop.btn.contains(e.target)) closeCatPicker(); });
+addEventListener('scroll', e => { if (catPop && !catPop.el.contains(e.target)) placeCatPicker(); }, true);
+addEventListener('resize', () => { if (catPop) placeCatPicker(); });
 
 // Juntar uma etiqueta a todos os movimentos marcados (addTagTo no calc.js) e, por omissão, guardar o filtro "#etiqueta"
 // (tagFilter), que os mostra juntos e também os que se etiquetarem depois. No fim mostra-os: a pesquisa da etiqueta em "Sempre".
@@ -1416,7 +1508,7 @@ function bulkTagForm() {
   const sel = D.transactions.filter(t => S.movSel.has(t.id));
   formModal({
     title: 'Juntar etiqueta',
-    intro: `Junta uma etiqueta aos <b>${sel.length}</b> movimento(s) marcados, entradas e saídas de qualquer categoria. A pesquisa
+    intro: `Junta uma etiqueta ${sel.length === 1 ? 'ao movimento marcado' : `aos <b>${sel.length}</b> movimentos marcados`}, entradas e saídas de qualquer categoria. A pesquisa
       "#etiqueta" mostra-os todos juntos.`,
     values: { tag: '', save_filter: true },
     fields: [
@@ -1437,7 +1529,7 @@ function bulkTagForm() {
       if (filter) await saveItems([filter]);
       S.movSel.clear();
       showMovementsMatching('#' + tag);
-      toast([`${items.length} movimento(s) com #${tag}`, had && `${had} já a tinha(m)`,
+      toast([`${plural(items.length, 'movimento', 'movimentos')} com #${tag}`, had && `${had} já ${had === 1 ? 'a tinha' : 'a tinham'}`,
         full && `${full} sem lugar (já com ${MAX_TAGS} etiquetas)`, filter && 'filtro guardado'].filter(Boolean).join(' · '));
     },
   });
@@ -1557,6 +1649,12 @@ function balanceCheckModal(accountId = S.movAccount, day = todayISO()) {
 }
 
 // ── formulário de movimento ──
+// A conta do último movimento novo gravado neste aparelho: é a que vem escolhida no próximo (defaultAccount no calc.js).
+// Fica em cada aparelho (no telemóvel, a do dia a dia; no PC, a que se usa lá).
+const LAST_ACCOUNT_KEY = 'ledger.lastAccount';
+function lastAccount() { try { return localStorage.getItem(LAST_ACCOUNT_KEY) || ''; } catch { return ''; } }
+function rememberAccount(id) { try { localStorage.setItem(LAST_ACCOUNT_KEY, id); } catch { /* sem armazenamento */ } }
+
 // Sem contas, primeiro abre o formulário de conta e depois volta aqui. preset = valores iniciais.
 function txForm(tx = null, preset = {}) {
   // só as contas abertas; as fechadas aparecem só no movimento antigo que já é delas
@@ -1565,7 +1663,7 @@ function txForm(tx = null, preset = {}) {
     toast(D.accounts.length ? 'Todas as contas estão fechadas: cria uma nova' : 'Primeiro cria uma conta');
     return accountForm(null, () => txForm(tx, preset));
   }
-  const defaults = { direction: 'out', date: todayISO(), account_id: accOpts.some(o => o.value === S.movAccount) ? S.movAccount : accOpts[0].value, amount: '', category: '', description: '', approx: false, ...preset };
+  const defaults = { direction: 'out', date: todayISO(), account_id: defaultAccount(accOpts, S.movAccount, lastAccount()), amount: '', category: '', description: '', approx: false, ...preset };
   const refundFrom = tx?.refund_of ? findById('transactions', tx.refund_of) : null;   // esta entrada é o reembolso deste gasto
   // A categoria segue a descrição (suggestCategory no calc.js) enquanto estiver vazia ou tiver sido posta pela sugestão; a
   // que a pessoa escolheu à mão (ou a do movimento que se está a editar) nunca é mudada. autoCat = a que a sugestão pôs.
@@ -1639,6 +1737,7 @@ function txForm(tx = null, preset = {}) {
       // mudar a data muda o id do movimento: os reembolsos deste gasto passam a apontar para o id novo
       const newId = res.saved?.[0]?.id, linked = tx && newId && newId !== tx.id ? D.transactions.filter(r => r.refund_of === tx.id) : [];
       if (linked.length) await saveItems(linked.map(r => ({ ...r, kind: 'transaction', refund_of: newId })));
+      if (!tx) rememberAccount(v.account_id);   // só os novos: corrigir um movimento antigo de outra conta não a muda
       toast(tx ? 'Movimento atualizado' : 'Movimento guardado');
     },
     danger: tx && { label: 'Apagar', onClick: () => deleteTx(tx.id) },
@@ -1714,7 +1813,7 @@ function historyGrid() {
     const tout = entries.filter(e => e.dir === 'out').reduce((s, e) => s + e.amount, 0);
     $('#hg-summary', body).innerHTML = !months.length ? '<span class="err">O mês final tem de ser igual ou depois do inicial</span>'
       : entries.length ? `Por mês: entradas <b class="pos">${eur(tin)}</b> · saídas <b class="neg">${eur(tout)}</b> · saldo <b>${eurSigned(tin - tout)}</b><br>
-        Vai criar <b>${entries.length * months.length}</b> movimento(s) em <b>${months.length}</b> mês(es) (${monthLabel(months[0])}${months.length > 1 ? ' → ' + monthLabel(months[months.length - 1]) : ''}).`
+        Vai criar <b>${entries.length * months.length}</b> ${entries.length * months.length === 1 ? 'movimento' : 'movimentos'} em <b>${months.length}</b> ${months.length === 1 ? 'mês' : 'meses'} (${monthLabel(months[0])}${months.length > 1 ? ' → ' + monthLabel(months[months.length - 1]) : ''}).`
       : 'Preenche pelo menos um valor.';
   };
   body.addEventListener('input', update);
@@ -1753,7 +1852,7 @@ function historyGrid() {
   });
 }
 
-// ── orçamentos por categoria (botão "◎ Orçamentos" e "Editar" no painel dos orçamentos) ──
+// ── orçamentos por categoria ("◎ Orçamentos" no menu "Mais" dos Movimentos e "Editar" no painel dos orçamentos) ──
 // Uma linha por categoria de saídas (sem investimentos nem amortizações), com o que se gastou em média nos
 // 12 meses anteriores para ajudar a escolher e o limite por mês ou por ano. Vazio = sem orçamento (apaga o que houver).
 function budgetsModal() {
@@ -1830,7 +1929,7 @@ function budgetsModal() {
   });
 }
 
-// ── despesas fixas e subscrições (botão "↻ Despesas fixas") ──
+// ── despesas fixas e subscrições ("↻ Despesas fixas" no menu "Mais" dos Movimentos) ──
 // As saídas que se repetem todos os meses (recurringExpenses no calc.js), com o total por mês e por ano.
 // Carregar numa descrição mostra esses movimentos na tabela.
 function recurringModal() {
@@ -1863,7 +1962,7 @@ function recurringModal() {
   modal.open({ title: 'Despesas fixas e subscrições', body, wide: true, footer: [{ label: 'Fechar', onClick: () => modal.close() }] });
 }
 
-// ── calendário do mês (botão "▦ Calendário"; monthCalendar no calc.js) ──
+// ── calendário do mês ("▦ Calendário" no menu "Mais" dos Movimentos; monthCalendar no calc.js) ──
 // As entradas e saídas habituais no dia em que costumam acontecer e o saldo previsto no fim de cada dia, na conta do filtro
 // (ou em todas). No PC é uma grelha de segunda a domingo; no telemóvel, uma lista só com os dias que têm alguma coisa.
 const CAL_WEEKDAYS = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'];
@@ -2226,7 +2325,7 @@ function renderLoans() {
   const lefts = active.map(loanMonthsLeft);
 
   $('#loan-total').textContent = eur(total);
-  $('#loan-total-sub').textContent = `${active.length} crédito(s) ativo(s)`;
+  $('#loan-total-sub').textContent = plural(active.length, 'crédito ativo', 'créditos ativos');
   $('#loan-payments').textContent = eur(active.reduce((s, l) => s + (l.payment || 0), 0));
   // taxa de esforço (debtBurden): as prestações a dividir pela média das entradas dos últimos 12 meses
   const burden = debtBurden();
@@ -2238,7 +2337,7 @@ function renderLoans() {
   $('#loan-paid-sub').textContent = principal > 0 ? `${Math.round(Math.max(0, principal - total) / principal * 100)}% do montante inicial` : '—';
   // "Livre de dívidas em": o crédito que acaba mais tarde (— se algum não der para estimar)
   // "fim do contrato" quando todos os créditos ativos têm essa data; senão é uma estimativa pela fórmula
-  $('#loan-free-sub').textContent = active.length && active.every(l => l.end_date) ? 'fim do(s) contrato(s)' : 'estimativa';
+  $('#loan-free-sub').textContent = active.length && active.every(l => l.end_date) ? (active.length === 1 ? 'fim do contrato' : 'fim dos contratos') : 'estimativa';
   $('#loan-free').textContent = !active.length ? (loans.length ? 'Já estás!' : '—')
     : lefts.some(x => x === null) ? '—' : monthLabel(addMonths(thisMonth(), Math.max(...lefts)));
 
@@ -2314,7 +2413,7 @@ function renderLoanHistory() {
   const anyEstimated = rows.some(r => r.estimated);
 
   $('#loan-history-stats').innerHTML = `
-    <div class="stat"><div class="stat-label">Prestações pagas</div><div class="stat-value">${eur(t.payments)}</div><div class="stat-sub">${rows.filter(r => r.payment !== null).length} prestação(ões) registada(s)</div></div>
+    <div class="stat"><div class="stat-label">Prestações pagas</div><div class="stat-value">${eur(t.payments)}</div><div class="stat-sub">${plural(rows.filter(r => r.payment !== null).length, 'prestação registada', 'prestações registadas')}</div></div>
     <div class="stat"><div class="stat-label">Dos quais juros</div><div class="stat-value">${eur(t.interest)}</div><div class="stat-sub">${t.payments > 0 ? pct(t.interest / t.payments, 0).replace('+', '') + ' do que pagaste' : '—'}${anyEstimated ? ' · inclui estimativas' : ''}</div></div>
     <div class="stat"><div class="stat-label">Juros em ${year}</div><div class="stat-value">${eur(t.yearInterest)}</div><div class="stat-sub">prestações em ${year}: ${eur(t.yearPayments)}</div></div>
     <div class="stat"><div class="stat-label">Amortizações extra</div><div class="stat-value">${eur(t.extra)}</div><div class="stat-sub">${rows.filter(r => r.extra > 0).map(r => monthShort(r.month)).join(', ') || 'nenhuma registada'}</div></div>`;

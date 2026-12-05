@@ -235,24 +235,35 @@
           <div class="period-label" id="mov-period-label">—</div>
           <button class="nav-btn" data-step="1" aria-label="Seguinte">›</button>
         </div>
-        <select class="inline" id="mov-filter-account"><option value="">Todas as contas</option></select>
-        <!-- Filtros de categoria: entradas e saídas em separado, cada um com escolha múltipla (ver renderCatFilter) -->
-        <details class="multi" id="mov-filter-in"></details>
-        <details class="multi" id="mov-filter-out"></details>
-        <!-- Pesquisa na descrição, na categoria e no valor (ver matchesSearch no calc.js) -->
-        <input type="search" class="inline search" id="mov-search" placeholder="Pesquisar…" aria-label="Pesquisar nos movimentos" autocomplete="off">
-        <!-- Filtros guardados: um nome para a conta, as categorias e a pesquisa de agora (ver renderSavedFilters) -->
-        <details class="multi saved-filters" id="mov-saved"></details>
+        <!-- No telemóvel, os filtros ficam recolhidos neste botão, que diz quantos estão a filtrar (movFilterCount); no PC não
+             aparece e os filtros ficam à vista -->
+        <button type="button" class="btn filters-toggle" id="mov-filters-btn" aria-expanded="false" aria-controls="mov-filters">Filtros</button>
+        <div class="mov-filters" id="mov-filters">
+          <select class="inline" id="mov-filter-account"><option value="">Todas as contas</option></select>
+          <!-- Filtros de categoria: entradas e saídas em separado, cada um com escolha múltipla (ver renderCatFilter) -->
+          <details class="multi" id="mov-filter-in"></details>
+          <details class="multi" id="mov-filter-out"></details>
+          <!-- Pesquisa na descrição, na categoria e no valor (ver matchesSearch no calc.js) -->
+          <input type="search" class="inline search" id="mov-search" placeholder="Pesquisar…" aria-label="Pesquisar nos movimentos" autocomplete="off">
+          <!-- Filtros guardados: um nome para a conta, as categorias e a pesquisa de agora (ver renderSavedFilters) -->
+          <details class="multi saved-filters" id="mov-saved"></details>
+        </div>
       </div>
       <div class="toolbar-right">
-        <button class="btn" data-action="budgets">◎ Orçamentos</button>
-        <button class="btn" data-action="mov-recurring">↻ Despesas fixas</button>
-        <button class="btn" data-action="mov-calendar">▦ Calendário</button>
-        <button class="btn" data-action="mov-history">Histórico por mês</button>
-        <!-- o que falta para fechar o mês que acabou (ou o mês escolhido, se já tiver acabado); ver closeModal -->
-        <button class="btn" data-action="close-open">✓ Fecho do mês</button>
+        <!-- Os botões menos usados num menu, para a barra não ocupar meio ecrã no telemóvel -->
+        <details class="multi more-menu" id="mov-more">
+          <summary>Mais</summary>
+          <div class="multi-panel">
+            <button type="button" class="menu-item" data-action="budgets">◎ Orçamentos</button>
+            <button type="button" class="menu-item" data-action="mov-recurring">↻ Despesas fixas</button>
+            <button type="button" class="menu-item" data-action="mov-calendar">▦ Calendário</button>
+            <button type="button" class="menu-item" data-action="mov-history">▤ Histórico por mês</button>
+            <!-- o que falta para fechar o mês que acabou (ou o mês escolhido, se já tiver acabado); ver closeModal -->
+            <button type="button" class="menu-item" data-action="close-open">✓ Fecho do mês</button>
+            <button type="button" class="menu-item" data-action="export" data-format="mov">⬇ Exportar</button>
+          </div>
+        </details>
         <button class="btn" data-action="import" data-format="mov">⬆ Importar</button>
-        <button class="btn" data-action="export" data-format="mov">⬇ Exportar</button>
         <button class="btn primary" data-action="tx-new">+ Movimento</button>
       </div>
     </div>
