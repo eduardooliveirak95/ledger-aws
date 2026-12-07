@@ -114,13 +114,21 @@ function accountOptions(keepIds = [], all = false) {
     .map(a => ({ value: a.id, label: a.archived ? `${a.name} (fechada)` : a.name }));
 }
 /**
- * A conta que vem escolhida num movimento novo, entre as opções de accountOptions: a que está filtrada nos Movimentos, senão a
- * do último movimento novo gravado neste aparelho (last; ver LAST_ACCOUNT_KEY no app.js), senão a 1.ª da lista. Uma conta que
- * entretanto foi apagada ou fechada não está nas opções e passa à seguinte.
+ * A conta principal (marcada no formulário da conta, "main"): a que vem escolhida nos movimentos novos. Só há uma (marcar uma
+ * tira a marca às outras); se, por algum motivo, houver mais, vale a 1.ª por nome. Uma conta fechada nunca é a principal.
+ * '' se não houver.
  */
-function defaultAccount(options, filtered, last) {
+function mainAccountId() {
+  return sortByName(D.accounts.filter(a => a.main && !a.archived))[0]?.id || '';
+}
+/**
+ * A conta que vem escolhida num movimento novo, entre as opções de accountOptions: a que está filtrada nos Movimentos, senão a
+ * principal (main = mainAccountId()), senão a 1.ª da lista. Uma conta que entretanto foi apagada ou fechada não está nas opções
+ * e passa à seguinte.
+ */
+function defaultAccount(options, filtered, main) {
   const has = id => id && options.some(o => o.value === id);
-  return has(filtered) ? filtered : has(last) ? last : options[0]?.value;
+  return has(filtered) ? filtered : has(main) ? main : options[0]?.value;
 }
 /**
  * Ao fechar uma conta com dinheiro: a transferência que a deixa a 0 € (o saldo final, com todos os movimentos) para a conta

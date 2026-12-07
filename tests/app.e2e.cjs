@@ -283,21 +283,38 @@ async function runForms(browser, SITE) {
   check('formulários: o "Anular" repõe o movimento', await page.evaluate(() => D.transactions.length) === n &&
     (await toastText()).startsWith('Anulado'));
 
-  // a conta que vem escolhida num movimento novo é a do último gravado neste aparelho
-  await page.click('#tab-mov [data-action="tx-new"]');
-  await pause(page);
-  await page.selectOption('#modal select[id$="-account_id"]', POUP);
-  await page.locator('#modal input[id$="-amount"]').fill('4');
-  await page.locator('#modal input[id$="-description"]').fill('mercearia');
-  await pause(page, 150);
-  await page.click('#modal-footer button[type=submit]');
-  await pause(page, 500);
-  const savedAcc = posts.at(-1)?.items[0]?.account_id;
-  await page.click('#tab-mov [data-action="tx-new"]');
-  await pause(page);
-  const nextAcc = await page.inputValue('#modal select[id$="-account_id"]');
-  check('formulários: o movimento novo vem com a conta do último gravado', savedAcc === POUP && nextAcc === POUP, `${savedAcc} → ${nextAcc}`);
-  await page.keyboard.press('Escape');
+  // a conta principal: marca-se no formulário da conta (só há uma: marcar outra tira a marca à que era), aparece na lista e
+  // vem escolhida nos movimentos novos; desmarcada, volta a vir a 1.ª
+  const toggleMain = async (id, name) => {
+    await page.click(`[data-edit-acc="${id}"]`);
+    await pause(page, 300);
+    await page.locator('#modal label', { hasText: 'Conta principal' }).click();
+    await pause(page, 150);
+    const hint = await page.textContent('#modal');
+    if (name) await shot(page, name);
+    await page.click('#modal-footer button[type=submit]');
+    await pause(page, 500);
+    return { items: (posts.at(-1)?.items || []).map(i => [i.id, i.main]), hint };
+  };
+  const newTxAccount = async () => {
+    await page.click('#tab-mov [data-action="tx-new"]');
+    await pause(page);
+    const v = await page.inputValue('#modal select[id$="-account_id"]');
+    await page.keyboard.press('Escape');
+    await pause(page, 200);
+    return v;
+  };
+  const firstAcc = await newTxAccount();
+  const m1 = await toggleMain(ORDEM), m2 = await toggleMain(POUP, 'conta-principal');
+  const poupSub = await page.textContent(`#acc-list .list-item:has([data-edit-acc="${POUP}"]) .li-sub`);
+  const mainAcc = await newTxAccount();
+  check('contas: a conta principal grava-se, tira a marca à que era, aparece na lista e vem nos movimentos novos',
+    JSON.stringify(m1.items) === JSON.stringify([[ORDEM, true]]) && JSON.stringify(m2.items) === JSON.stringify([[POUP, true], [ORDEM, false]]) &&
+    m2.hint.includes('Agora é a Conta à ordem') && /principal/.test(poupSub) && mainAcc === POUP && firstAcc !== POUP,
+    `${JSON.stringify([m1.items, m2.items])} · ${poupSub} · ${firstAcc} → ${mainAcc}`);
+  const m3 = await toggleMain(POUP);
+  check('contas: desmarcada, os movimentos novos voltam a vir na 1.ª conta', JSON.stringify(m3.items) === JSON.stringify([[POUP, false]]) &&
+    await newTxAccount() === firstAcc && !(await page.textContent('#acc-list')).includes('principal'));
 
   // a barra dos Movimentos no PC: os filtros à vista (sem o botão "Filtros") e os botões menos usados no "Mais"
   check('barra: no PC, os filtros à vista e os botões menos usados no "Mais"', await visible(page, '#mov-filter-account') &&
@@ -332,6 +349,24 @@ async function runForms(browser, SITE) {
   await pause(page, 500);
   check('tabela: o "Anular" volta a pôr a categoria de antes', posts.at(-1)?.items[0]?.category === catBefore &&
     (await toastText()).startsWith('Anulado'), posts.at(-1)?.items[0]?.category);
+  // com várias à vista ("trans": Transportes e Transferências out), o Enter passa para a 1.ª em vez de criar a categoria "trans";
+  // o "+ Criar «trans»" no fim da lista cria-a na mesma
+  const nPosts = posts.length;
+  await catBtn.click();
+  await pause(page, 200);
+  await page.fill('.cat-pop [data-cat-find]', 'trans');
+  await page.press('.cat-pop [data-cat-find]', 'Enter');
+  await pause(page, 300);
+  const [focused, firstShown, nShown] = await page.evaluate(() => {
+    const shown = [...document.querySelectorAll('.cat-pop .cat-opt:not(.cat-new):not([hidden])')];
+    return [document.activeElement?.dataset?.catPick, shown[0]?.dataset.catPick, shown.length];
+  });
+  check('tabela: com várias à vista, o Enter passa para a 1.ª e não grava nada', posts.length === nPosts && await visible(page, '.cat-pop') &&
+    nShown >= 2 && focused === firstShown && /^Trans/.test(focused) && (await page.textContent('.cat-pop .cat-new')).trim() === '+ Criar «trans»',
+    `${focused} · ${nShown} · ${posts.length - nPosts}`);
+  await shot(page, 'categoria-criar');
+  await page.keyboard.press('Escape');
+  await pause(page, 200);
 
   // antes de a fechar, a conta tem previsão do fim do mês (a despesa fixa dela)
   await page.selectOption('#mov-filter-account', VELHA);

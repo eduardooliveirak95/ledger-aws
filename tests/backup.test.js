@@ -34,7 +34,7 @@ const ACC1 = 'ACC_000000000a01', ACC2 = 'ACC_000000000a02', ACC3 = 'ACC_00000000
 const ETF = 'INV_000000000c01', FUNDO = 'INV_000000000c02', CASA = 'LOAN_000000000e01', CARRO = 'LOAN_000000000e02';
 const DATA = {
   accounts: [
-    { id: ACC1, kind: 'account', name: 'Conta à ordem', acc_type: 'Conta à ordem', opening_balance: 1250.55, opening_date: '2024-01-01' },
+    { id: ACC1, kind: 'account', name: 'Conta à ordem', acc_type: 'Conta à ordem', opening_balance: 1250.55, opening_date: '2024-01-01', main: true },   // a principal
     { id: ACC2, kind: 'account', name: 'Poupança', acc_type: 'Poupança', opening_balance: 3000, opening_date: '2024-02-01' },
     { id: ACC3, kind: 'account', name: 'Carteira', acc_type: 'Dinheiro', opening_balance: 0, opening_date: '2025-01-01', archived: true },   // fechada
   ],
@@ -80,7 +80,7 @@ const SNAPSHOT = `(() => {
   const acc = id => id ? accountName(id) : '', inv = id => investmentName(id), loan = id => id ? loanName(id) : '';
   const sorted = xs => xs.map(x => JSON.stringify(x)).sort();
   return {
-    accounts: sorted(D.accounts.map(a => [a.name, a.acc_type, a.opening_balance, a.opening_date, !!a.archived])),
+    accounts: sorted(D.accounts.map(a => [a.name, a.acc_type, a.opening_balance, a.opening_date, !!a.archived, !!a.main])),
     transactions: sorted(D.transactions.map(t => [t.date, acc(t.account_id), t.direction, t.category, t.description, t.amount, acc(t.to_account_id), !!t.approx, t.tags || [], t.due ?? null, t.due_from ?? null, !!t.due_paid, refundLabel(t)])),
     investments: sorted(D.investments.map(i => [i.name, i.inv_type, i.notes || ''])),
     inv_moves: sorted(D.inv_moves.map(m => [m.date, inv(m.investment_id), m.move, m.amount, m.description || ''])),
@@ -157,17 +157,19 @@ test('um backup antigo (sem a linha de cada crédito nem as notas) continua a im
   assert.deepEqual(run('D.loan_balances.map(b => [b.month, b.balance, b.payment, b.extra])').sort(), [['2026-01', 140000, 660, null], ['2026-02', 134500, 650, 5000]]);
 });
 
-test('contas fechadas: o backup guarda-as fechadas; um ficheiro antigo, sem a coluna, não abre nem fecha nenhuma', async () => {
+test('contas fechadas e a principal: o backup guarda-as; um ficheiro antigo, sem as colunas, não muda nenhuma', async () => {
   run('D = { ...emptyData(), ...data }', { data: DATA });
   const files = exportAll();
-  assert.deepEqual(files.acc.split('\r\n').slice(1), ['Carteira;Dinheiro;0,00;2025-01-01;sim', 'Conta à ordem;Conta à ordem;1250,55;2024-01-01;não',
-    'Poupança;Poupança;3000,00;2024-02-01;não']);
-  // o ficheiro de antes da coluna "Fechada": a Carteira continua fechada e uma conta nova fica aberta
-  const old = files.acc.replace(/;Fechada|;(sim|não)(?=\r\n|$)/g, '') + '\r\nNova;Conta à ordem;0;2026-01-01';
+  assert.deepEqual(files.acc.split('\r\n').slice(1), ['Carteira;Dinheiro;0,00;2025-01-01;sim;não', 'Conta à ordem;Conta à ordem;1250,55;2024-01-01;não;sim',
+    'Poupança;Poupança;3000,00;2024-02-01;não;não']);
+  // o ficheiro de antes das colunas "Fechada" e "Principal": a Carteira continua fechada, a Conta à ordem continua a principal
+  // e uma conta nova fica aberta e não é a principal
+  const old = files.acc.replace(/;Fechada;Principal|;(sim|não);(sim|não)(?=\r\n|$)/g, '') + '\r\nNova;Conta à ordem;0;2026-01-01';
   ctx.plan = run('planImport(t)', { t: old });
-  const items = run('plan.items.map(i => [i.name, i.archived])');
-  assert.deepEqual(items, [['Carteira', true], ['Conta à ordem', false], ['Poupança', false], ['Nova', false]]);
-  // e com a coluna, "sim" fecha e "não" reabre
-  ctx.plan = run('planImport(t)', { t: files.acc.replace('Carteira;Dinheiro;0,00;2025-01-01;sim', 'Carteira;Dinheiro;0,00;2025-01-01;não').replace('3000,00;2024-02-01;não', '3000,00;2024-02-01;sim') });
-  assert.deepEqual(run('plan.items.map(i => [i.name, i.archived])'), [['Carteira', false], ['Conta à ordem', false], ['Poupança', true]]);
+  const items = run('plan.items.map(i => [i.name, i.archived, i.main])');
+  assert.deepEqual(items, [['Carteira', true, false], ['Conta à ordem', false, true], ['Poupança', false, false], ['Nova', false, false]]);
+  // e com as colunas, "sim" fecha e "não" reabre; "sim" e "não" em "Principal" marcam e desmarcam
+  ctx.plan = run('planImport(t)', { t: files.acc.replace('Carteira;Dinheiro;0,00;2025-01-01;sim;não', 'Carteira;Dinheiro;0,00;2025-01-01;não;não')
+    .replace('3000,00;2024-02-01;não;não', '3000,00;2024-02-01;sim;não').replace('1250,55;2024-01-01;não;sim', '1250,55;2024-01-01;não;não') });
+  assert.deepEqual(run('plan.items.map(i => [i.name, i.archived, i.main])'), [['Carteira', false, false], ['Conta à ordem', false, false], ['Poupança', true, false]]);
 });

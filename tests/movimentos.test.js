@@ -272,11 +272,15 @@ test('contas fechadas: só as abertas para escolher (e a do movimento antigo); f
     assert.deepEqual(run('accountOptions()'), [{ value: NEW, label: 'Banco novo' }, { value: ACC, label: 'Conta à ordem' }]);
     assert.deepEqual(run('accountOptions([old])', { old: OLD }).map(o => o.label), ['Banco antigo (fechada)', 'Banco novo', 'Conta à ordem']);
     assert.equal(run('accountOptions([], true).length'), 3);
-    // a conta que vem num movimento novo: a filtrada, senão a última usada neste aparelho, senão a 1.ª; uma fechada ou apagada
-    // não está nas opções e passa à seguinte
-    const pick = (filtered, last) => run('defaultAccount(accountOptions(), f, l)', { f: filtered, l: last });
+    // a conta que vem num movimento novo: a filtrada, senão a principal, senão a 1.ª; uma fechada ou apagada não está nas
+    // opções e passa à seguinte
+    const pick = (filtered, main) => run('defaultAccount(accountOptions(), f, m)', { f: filtered, m: main });
     assert.deepEqual([pick(ACC, NEW), pick('', ACC), pick('', ''), pick('', OLD), pick('', 'ACC_000000000999'), pick(OLD, ACC)],
       [ACC, ACC, NEW, NEW, NEW, ACC]);
+    // a principal: a marcada ("main") e aberta; uma fechada nunca é; com duas marcadas, a 1.ª por nome; sem nenhuma, ''
+    const mainOf = ids => run('D.accounts = accs.map(a => ({ ...a, main: ids.includes(a.id) })); mainAccountId()', { accs, ids });
+    assert.deepEqual([mainOf([]), mainOf([ACC]), mainOf([OLD]), mainOf([ACC, NEW]), mainOf([OLD, ACC])], ['', ACC, '', NEW, ACC]);
+    run('D.accounts = accs', { accs });
     // a conta fechada continua a contar nos totais e no saldo (o histórico não muda por fechar)
     const total = run('totalAccountsBalance()');
     run('D.accounts = D.accounts.map(a => ({ ...a, archived: false }))');

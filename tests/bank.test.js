@@ -277,18 +277,19 @@ test('o extrato com os dados da conta continua a ser lido pelo leitor próprio',
 
 // ── contas no backup ──
 
-test('o backup inclui as contas (tipo, saldo inicial e se está fechada) e o importar atualiza as que já existem', () => {
-  reset({ accounts: [{ id: 'ACC_aaaaaaaaaaaa', kind: 'account', name: 'Ordem', acc_type: 'Conta à ordem', opening_balance: 0, opening_date: '2026-01-01' }] });
+test('o backup inclui as contas (tipo, saldo inicial, se está fechada e se é a principal) e o importar atualiza as que já existem', () => {
+  // sem as colunas "Fechada" e "Principal", a Ordem continua a principal
+  reset({ accounts: [{ id: 'ACC_aaaaaaaaaaaa', kind: 'account', name: 'Ordem', acc_type: 'Conta à ordem', opening_balance: 0, opening_date: '2026-01-01', main: true }] });
   const csv = run('toCSV(FORMATS.acc.header, [["Ordem", "Conta à ordem", 1250.5, "2025-12-31"], ["Poupança", "Poupança", 3000, "2026-01-01"]])');
   const plan = run('planImport(csv)', { csv });
   assert.equal(plan.format, 'acc');
   assert.deepEqual(plan.errors, []);
   assert.deepEqual(plan.items, [
-    { kind: 'account', id: 'ACC_aaaaaaaaaaaa', name: 'Ordem', acc_type: 'Conta à ordem', opening_balance: 1250.5, opening_date: '2025-12-31', archived: false },
-    { kind: 'account', name: 'Poupança', acc_type: 'Poupança', opening_balance: 3000, opening_date: '2026-01-01', archived: false }]);
-  reset({ accounts: [{ id: 'ACC_bbbbbbbbbbbb', kind: 'account', name: 'Zeta', acc_type: 'Dinheiro', opening_balance: 20, opening_date: '2026-02-01' },
+    { kind: 'account', id: 'ACC_aaaaaaaaaaaa', name: 'Ordem', acc_type: 'Conta à ordem', opening_balance: 1250.5, opening_date: '2025-12-31', archived: false, main: true },
+    { kind: 'account', name: 'Poupança', acc_type: 'Poupança', opening_balance: 3000, opening_date: '2026-01-01', archived: false, main: false }]);
+  reset({ accounts: [{ id: 'ACC_bbbbbbbbbbbb', kind: 'account', name: 'Zeta', acc_type: 'Dinheiro', opening_balance: 20, opening_date: '2026-02-01', main: true },
     { id: 'ACC_aaaaaaaaaaaa', kind: 'account', name: 'Ordem', acc_type: 'Conta à ordem', opening_balance: 10, opening_date: '2026-01-01', archived: true }] });
-  assert.deepEqual(run('exportRows("acc")'), [['Ordem', 'Conta à ordem', 10, '2026-01-01', 'sim'], ['Zeta', 'Dinheiro', 20, '2026-02-01', 'não']]);
+  assert.deepEqual(run('exportRows("acc")'), [['Ordem', 'Conta à ordem', 10, '2026-01-01', 'sim', 'não'], ['Zeta', 'Dinheiro', 20, '2026-02-01', 'não', 'sim']]);
 });
 
 // API simulada para o runBankImport: devolve os itens gravados com um id

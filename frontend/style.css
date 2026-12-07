@@ -468,6 +468,7 @@ table.data tr.due-person th.num { font-family: var(--font-num); }
 .cat-pop input.inline { width: 100%; max-width: none; }
 .cat-pop-list { display: flex; flex-direction: column; overflow-y: auto; min-height: 0; }
 .cat-opt[hidden] { display: none; }
+.cat-opt.cat-new { color: var(--accent); white-space: normal; overflow-wrap: anywhere; }
 .cat-opt.active { font-weight: 700; color: var(--accent); }
 .cat-opt.active::after { content: ' ✓'; }
 .chip.tag:hover { color: var(--text); }

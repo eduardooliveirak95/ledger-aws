@@ -447,7 +447,8 @@ def build(user, raw):
     item = {"user_id": user, "updated_at": now_iso()}
 
     if kind == "account":
-        # Conta bancária: nome, tipo, saldo inicial e data a partir da qual o saldo conta
+        # Conta bancária: nome, tipo, saldo inicial e data a partir da qual o saldo conta; "main" = a conta principal (a que
+        # vem escolhida nos movimentos novos; a app tira a marca às outras ao marcar uma, e uma fechada não conta)
         item.update(
             sk=f"ACC_{h}",
             name=v_text(raw.get("name"), "name", MAX_NAME, required=True),
@@ -455,6 +456,7 @@ def build(user, raw):
             opening_balance=v_num(raw.get("opening_balance", 0), "opening_balance"),
             opening_date=v_date(raw.get("opening_date"), "opening_date"),
             archived=bool(raw.get("archived", False)),
+            main=bool(raw.get("main", False)),
         )
     elif kind == "transaction":
         # Movimento: entrada, saída ou transferência entre duas contas
@@ -1022,7 +1024,7 @@ def post_settings(user, claims, event):
 # a partir do DynamoDB. Os cabeçalhos têm de ser iguais aos do FORMATS do csv.js (há um teste que
 # o confirma), para o backup se poder recuperar com "Importar".
 BACKUP_FORMATS = {
-    "contas": ["Conta", "Tipo de conta", "Saldo inicial", "Data do saldo inicial", "Fechada"],
+    "contas": ["Conta", "Tipo de conta", "Saldo inicial", "Data do saldo inicial", "Fechada", "Principal"],
     "movimentos": ["Data", "Conta", "Tipo", "Categoria", "Descrição", "Valor", "Conta destino", "Aproximado", "Etiquetas",
                    "A receber", "De quem", "Recebido", "Reembolso de"],
     "investimentos": ["Data", "Investimento", "Tipo de investimento", "Operação", "Valor", "Descrição"],
@@ -1074,9 +1076,12 @@ def backup_rows(items):
     def inv(i):
         return names["investment"].get(i, "(apagado)")
 
-    # contas: tipo, saldo inicial e se está fechada (os movimentos só têm o nome da conta)
+    # contas: tipo, saldo inicial, se está fechada e se é a principal (os movimentos só têm o nome da conta); como na app, a
+    # principal é a 1.ª por nome das abertas com a marca
+    open_main = [a for a in by_name(by.get("account", [])) if a.get("main") and not a.get("archived")]
+    main_sk = open_main[0]["sk"] if open_main else None
     accounts = [[a.get("name", ""), a.get("acc_type", ""), a.get("opening_balance"), a.get("opening_date", ""),
-                 "sim" if a.get("archived") else "não"]
+                 "sim" if a.get("archived") else "não", "sim" if a["sk"] == main_sk else "não"]
                 for a in by_name(by.get("account", []))]
 
     # "Reembolso de": a data e o valor do gasto devolvido (os ids mudam ao importar; a importação procura o gasto por eles)

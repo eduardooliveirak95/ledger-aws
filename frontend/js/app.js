@@ -1283,10 +1283,11 @@ function renderMovements() {
 
   // lista de contas com o saldo de hoje; as fechadas ficam à parte, por baixo do total (que as conta: o saldo delas, se ainda
   // tiverem algum, continua a ser dinheiro teu)
+  const mainId = mainAccountId();
   const accItem = a => {
     const b = accountBalance(a.id, todayISO());
     return `<div class="list-item">
-      <div><div class="li-name">${esc(a.name)}</div><div class="li-sub">${esc(a.acc_type)}${a.archived ? ' · fechada' : ''}</div></div>
+      <div><div class="li-name">${esc(a.name)}</div><div class="li-sub">${esc(a.acc_type)}${a.id === mainId ? ' · principal' : ''}${a.archived ? ' · fechada' : ''}</div></div>
       <div style="display:flex;align-items:center;gap:6px">
         <div class="li-value ${b < 0 ? 'neg' : ''}">${eur(b)}</div>
         <button class="icon-btn" data-edit-acc="${esc(a.id)}" aria-label="Editar conta ${esc(a.name)}">✎</button>
@@ -1428,9 +1429,10 @@ $('#mov-bulk').addEventListener('click', async e => {
 
 // ── mudar a categoria de um movimento na tabela (carregar na categoria) ──
 // Abre uma lista com as categorias desse tipo (entradas ou saídas; knownCategories), fixa no ecrã e por cima de tudo: dentro
-// da tabela, que desliza, ficava cortada. Escrever filtra a lista; Enter escolhe a que é igual ou a única que sobra, ou cria
-// a que se escreveu. Grava logo, com um "Anular" na mensagem. Mudar a categoria de um movimento importado também ensina as
-// próximas importações (learnedCategories no bank.js).
+// da tabela, que desliza, ficava cortada. Escrever filtra a lista; Enter escolhe a que é igual ou a única que sobra, passa para
+// a 1.ª se sobrarem várias (escrever "trans" e Enter não cria a categoria "trans") e só cria a que se escreveu se não sobrar
+// nenhuma; para a criar na mesma, há o "+ Criar «…»" no fim da lista. Grava logo, com um "Anular" na mensagem. Mudar a
+// categoria de um movimento importado também ensina as próximas importações (learnedCategories no bank.js).
 let catPop = null;   // a lista aberta: { el, id (do movimento), btn (a categoria na tabela) }
 function closeCatPicker(focus = false) {
   if (!catPop) return;
@@ -1457,7 +1459,8 @@ function openCatPicker(btn) {
   el.setAttribute('role', 'dialog');
   el.setAttribute('aria-label', 'Mudar a categoria');
   el.innerHTML = `<input class="inline" data-cat-find maxlength="60" placeholder="Procurar ou escrever outra…" aria-label="Procurar ou escrever outra categoria" autocomplete="off">
-    <div class="cat-pop-list">${cats.map(c => `<button type="button" class="cat-opt${c === t.category ? ' active' : ''}" data-cat-pick="${esc(c)}">${esc(c)}</button>`).join('')}</div>`;
+    <div class="cat-pop-list">${cats.map(c => `<button type="button" class="cat-opt${c === t.category ? ' active' : ''}" data-cat-pick="${esc(c)}">${esc(c)}</button>`).join('')}
+      <button type="button" class="cat-opt cat-new" data-cat-pick="" hidden></button></div>`;
   document.body.appendChild(el);
   catPop = { el, id: t.id, btn };
   btn.setAttribute('aria-expanded', 'true');
@@ -1469,9 +1472,18 @@ function openCatPicker(btn) {
     cur.focus({ preventScroll: true });
   }
   el.addEventListener('click', e => { const b = e.target.closest('[data-cat-pick]'); if (b) pickCategory(t.id, b.dataset.catPick); });
+  // o "+ Criar «…»": só com texto que não é já uma categoria da lista (o texto vai em textContent e no dataset, sem HTML)
+  const create = el.querySelector('.cat-new');
   el.addEventListener('input', e => {
-    const q = norm(e.target.value);
-    el.querySelectorAll('.cat-opt').forEach(b => { b.hidden = !!q && !norm(b.dataset.catPick).includes(q); });
+    const typed = e.target.value.trim(), q = norm(typed);
+    let exact = false;
+    el.querySelectorAll('.cat-opt:not(.cat-new)').forEach(b => {
+      b.hidden = !!q && !norm(b.dataset.catPick).includes(q);
+      exact ||= norm(b.dataset.catPick) === q;
+    });
+    create.hidden = !q || exact;
+    create.dataset.catPick = typed.slice(0, 60);
+    create.textContent = `+ Criar «${typed.slice(0, 60)}»`;
   });
   el.addEventListener('keydown', e => {
     if (e.key === 'Escape') { e.preventDefault(); closeCatPicker(true); return; }
@@ -1479,8 +1491,11 @@ function openCatPicker(btn) {
     e.preventDefault();
     const typed = e.target.value.trim();
     if (!typed) return;
-    const shown = [...el.querySelectorAll('.cat-opt:not([hidden])')].map(b => b.dataset.catPick);
-    pickCategory(t.id, shown.find(c => norm(c) === norm(typed)) || (shown.length === 1 ? shown[0] : typed.slice(0, 60)));
+    const shown = [...el.querySelectorAll('.cat-opt:not(.cat-new):not([hidden])')];
+    const pick = shown.find(b => norm(b.dataset.catPick) === norm(typed)) || (shown.length === 1 ? shown[0] : null);
+    if (pick) return pickCategory(t.id, pick.dataset.catPick);
+    if (shown.length) return shown[0].focus();   // várias: Enter outra vez escolhe a 1.ª, Tab passa às seguintes
+    pickCategory(t.id, typed.slice(0, 60));
   });
 }
 // Grava a categoria nova; o "Anular" volta a pôr a de antes (undo = é essa volta, sem outro "Anular")
@@ -1508,7 +1523,9 @@ function bulkTagForm() {
   const sel = D.transactions.filter(t => S.movSel.has(t.id));
   formModal({
     title: 'Juntar etiqueta',
-    intro: `Junta uma etiqueta ${sel.length === 1 ? 'ao movimento marcado' : `aos <b>${sel.length}</b> movimentos marcados`}, entradas e saídas de qualquer categoria. A pesquisa
+    intro: sel.length === 1
+      ? 'Junta uma etiqueta ao movimento marcado. A pesquisa "#etiqueta" mostra-o, com os outros que tiverem a mesma etiqueta.'
+      : `Junta uma etiqueta aos <b>${sel.length}</b> movimentos marcados, entradas e saídas de qualquer categoria. A pesquisa
       "#etiqueta" mostra-os todos juntos.`,
     values: { tag: '', save_filter: true },
     fields: [
@@ -1547,14 +1564,19 @@ function accountForm(acc = null, after) {
   const hasMovements = !!acc && D.transactions.some(t => t.account_id === acc.id || t.to_account_id === acc.id);
   // reservas de metas feitas nesta conta: ao fechá-la, continuavam lá (numa conta a 0 €) e a meta avisava "reservaste a mais"
   const reserved = acc ? reservedTotal({ sourceId: acc.id, upTo: '9999-12-31' }) : 0;
+  // a conta principal: a que vem escolhida nos movimentos novos (defaultAccount no calc.js); só há uma
+  const mainId = mainAccountId(), isMain = !!acc && acc.id === mainId, otherMain = mainId && !isMain ? findById('accounts', mainId) : null;
   formModal({
     title: acc ? 'Editar conta' : 'Nova conta',
-    values: acc ? { ...acc, close_to: others[0]?.value ?? 'none' } : { acc_type: 'Conta à ordem', opening_balance: '', opening_date: todayISO() },
+    values: acc ? { ...acc, main: isMain, close_to: others[0]?.value ?? 'none' } : { acc_type: 'Conta à ordem', opening_balance: '', opening_date: todayISO(), main: false },
     fields: [
       { name: 'name', label: 'Nome', type: 'text', required: true, placeholder: 'ex.: Conta à ordem, Poupança, Carteira' },
       { name: 'acc_type', label: 'Tipo', type: 'select', options: ACCOUNT_TYPES, required: true },
       { name: 'opening_balance', label: 'Saldo inicial (€)', type: 'money', required: false,
         hint: 'O dinheiro que já estava na conta antes do primeiro movimento que vais registar. Pode ser 0.' },
+      { name: 'main', label: 'Conta principal', type: 'check', showIf: v => !v.archived,
+        hint: 'Os movimentos novos vêm nesta conta (no movimento podes escolher outra).'
+          + (otherMain ? ` Agora é a <b>${esc(otherMain.name)}</b>: deixa de ser.` : '') },
       ...(acc ? [{ name: 'archived', label: 'Conta fechada', type: 'check',
         hint: 'Fechaste a conta no banco: deixa de aparecer ao registar movimentos, mas o histórico fica e continua a contar nos gráficos e no Resumo do ano.'
           + (hasMovements ? ' Uma conta com movimentos não se apaga: fecha-se.' : '')
@@ -1564,14 +1586,18 @@ function accountForm(acc = null, after) {
         hint: `Saldo agora: ${eur(balance)}. Fica registada uma transferência com a data de hoje, para esta conta ficar a 0 € e o património deixar de a contar (com 0 €, não se regista nada).` }] : []),
     ],
     onSubmit: async v => {
+      const main = !!v.main && !v.archived;   // uma conta fechada deixa de ser a principal
       const items = [{ kind: 'account', id: acc?.id, name: v.name, acc_type: v.acc_type,
-        opening_balance: v.opening_balance ?? 0, opening_date: acc?.opening_date || todayISO(), archived: !!v.archived }];
+        opening_balance: v.opening_balance ?? 0, opening_date: acc?.opening_date || todayISO(), archived: !!v.archived, main }];
+      // só há uma principal: marcar esta tira a marca às outras (também às fechadas, para não voltarem a sê-lo ao reabrir)
+      if (main) D.accounts.filter(a => a.main && a.id !== acc?.id).forEach(a => items.push({ ...a, kind: 'account', main: false }));
       const move = canMove && v.archived && v.close_to !== 'none'
         ? closingTransfer(acc.id, v.close_to, todayISO(), { opening_balance: v.opening_balance ?? 0, name: v.name }) : null;
       if (move) items.push(move);
       const res = await saveItems(items);
-      toast(!acc ? 'Conta criada' : v.archived && !acc.archived ? (move ? 'Conta fechada e saldo transferido' : 'Conta fechada')
-        : !v.archived && acc.archived ? 'Conta reaberta' : 'Conta atualizada');
+      toast(!acc ? (main ? 'Conta criada (é a principal)' : 'Conta criada')
+        : v.archived && !acc.archived ? (move ? 'Conta fechada e saldo transferido' : 'Conta fechada')
+        : !v.archived && acc.archived ? 'Conta reaberta' : main && !isMain ? `Conta principal: ${v.name}` : 'Conta atualizada');
       if (after) setTimeout(() => after(res.saved[0]), 50);
     },
     // Só se apaga uma conta sem movimentos (criada por engano): uma com histórico fecha-se ("Conta fechada"), para um engano
@@ -1649,11 +1675,8 @@ function balanceCheckModal(accountId = S.movAccount, day = todayISO()) {
 }
 
 // ── formulário de movimento ──
-// A conta do último movimento novo gravado neste aparelho: é a que vem escolhida no próximo (defaultAccount no calc.js).
-// Fica em cada aparelho (no telemóvel, a do dia a dia; no PC, a que se usa lá).
-const LAST_ACCOUNT_KEY = 'ledger.lastAccount';
-function lastAccount() { try { return localStorage.getItem(LAST_ACCOUNT_KEY) || ''; } catch { return ''; } }
-function rememberAccount(id) { try { localStorage.setItem(LAST_ACCOUNT_KEY, id); } catch { /* sem armazenamento */ } }
+// Antes da conta principal (05 a 07/12/2026) vinha a última conta usada em cada aparelho, guardada aqui: apaga-a
+try { localStorage.removeItem('ledger.lastAccount'); } catch { /* sem armazenamento */ }
 
 // Sem contas, primeiro abre o formulário de conta e depois volta aqui. preset = valores iniciais.
 function txForm(tx = null, preset = {}) {
@@ -1663,7 +1686,7 @@ function txForm(tx = null, preset = {}) {
     toast(D.accounts.length ? 'Todas as contas estão fechadas: cria uma nova' : 'Primeiro cria uma conta');
     return accountForm(null, () => txForm(tx, preset));
   }
-  const defaults = { direction: 'out', date: todayISO(), account_id: defaultAccount(accOpts, S.movAccount, lastAccount()), amount: '', category: '', description: '', approx: false, ...preset };
+  const defaults = { direction: 'out', date: todayISO(), account_id: defaultAccount(accOpts, S.movAccount, mainAccountId()), amount: '', category: '', description: '', approx: false, ...preset };
   const refundFrom = tx?.refund_of ? findById('transactions', tx.refund_of) : null;   // esta entrada é o reembolso deste gasto
   // A categoria segue a descrição (suggestCategory no calc.js) enquanto estiver vazia ou tiver sido posta pela sugestão; a
   // que a pessoa escolheu à mão (ou a do movimento que se está a editar) nunca é mudada. autoCat = a que a sugestão pôs.
@@ -1737,7 +1760,6 @@ function txForm(tx = null, preset = {}) {
       // mudar a data muda o id do movimento: os reembolsos deste gasto passam a apontar para o id novo
       const newId = res.saved?.[0]?.id, linked = tx && newId && newId !== tx.id ? D.transactions.filter(r => r.refund_of === tx.id) : [];
       if (linked.length) await saveItems(linked.map(r => ({ ...r, kind: 'transaction', refund_of: newId })));
-      if (!tx) rememberAccount(v.account_id);   // só os novos: corrigir um movimento antigo de outra conta não a muda
       toast(tx ? 'Movimento atualizado' : 'Movimento guardado');
     },
     danger: tx && { label: 'Apagar', onClick: () => deleteTx(tx.id) },
