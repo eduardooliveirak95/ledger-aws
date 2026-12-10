@@ -382,6 +382,21 @@ function planImport(text) {
         value, purchase_price: price >= 0 ? price : null, purchase_date: date || '', loan_id: loan ? loanByName.get(norm(loan)) : '', notes: get(r, 'Notas') });
     }
   });
+  // Só há uma conta principal (como no formulário da conta): se o ficheiro marca alguma, fica essa (com mais de uma, a 1.ª por
+  // nome, a do mainAccountId) e as outras perdem a marca, também as da app que não vêm no ficheiro (antes, um ficheiro só com
+  // algumas contas deixava duas marcadas). Uma conta fechada não é a principal.
+  if (format === 'acc') {
+    plan.items.forEach(it => { if (it.archived) it.main = false; });
+    const main = sortByName(plan.items.filter(it => it.main))[0];
+    if (main) {
+      plan.items.forEach(it => { it.main = it === main; });
+      const inFile = new Set(plan.items.map(it => it.id).filter(Boolean));
+      // gravadas com o resto, mas fora das contagens da pré-visualização (não são linhas do ficheiro)
+      plan.unmarked = D.accounts.filter(a => a.main && !inFile.has(a.id)).map(a => ({ ...a, kind: 'account', main: false }));
+      plan.items.push(...plan.unmarked);
+      if (main.id !== mainAccountId()) plan.newMain = main.name;
+    }
+  }
   return plan;
 }
 
@@ -715,7 +730,7 @@ function openImport(defaultFormat) {
     try {
       plan = planImport(text);
       const counts = {};
-      for (const it of plan.items) counts[it.kind] = (counts[it.kind] || 0) + 1;
+      for (const it of plan.items) if (!plan.unmarked?.includes(it)) counts[it.kind] = (counts[it.kind] || 0) + 1;
       const label = { account: 'contas', transaction: 'movimentos', inv_move: 'aportes/resgates', valuation: 'valores mensais', loan_balance: 'saldos de crédito', property: 'imóveis' };
       const newP = [
         plan.newAccounts.size && `${plural(plan.newAccounts.size, 'conta nova', 'contas novas')}: ${[...plan.newAccounts.values()].map(a => esc(a.name)).join(', ')}`,
@@ -729,6 +744,7 @@ function openImport(defaultFormat) {
       box.innerHTML = `<b>Formato:</b> ${formatLabel}<br>${monthField}
         ${Object.entries(counts).map(([k, v]) => `${v} ${label[k]}`).join(' · ') || 'Nenhuma linha com dados'}<br>
         ${newP.map(x => '+ ' + x).join('<br>')}
+        ${plan.newMain ? `<div>A conta principal passa a ser a <b>${esc(plan.newMain)}</b>.</div>` : ''}
         ${plan.errors.length ? `<div class="err" style="margin-top:6px">${plural(plan.errors.length, 'linha', 'linhas')} com erro, ${plan.errors.length === 1 ? 'será ignorada' : 'serão ignoradas'}:<br>${plan.errors.slice(0, 8).map(esc).join('<br>')}${plan.errors.length > 8 ? '<br>…' : ''}</div>` : ''}`;
       $('#imp-go').disabled = !plan.items.length && !plan.newAccounts.size && !plan.newInvestments.size && !plan.newLoans.size;
     } catch (e) {

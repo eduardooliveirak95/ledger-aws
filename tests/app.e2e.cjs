@@ -310,8 +310,23 @@ async function runForms(browser, SITE) {
   const mainAcc = await newTxAccount();
   check('contas: a conta principal grava-se, tira a marca à que era, aparece na lista e vem nos movimentos novos',
     JSON.stringify(m1.items) === JSON.stringify([[ORDEM, true]]) && JSON.stringify(m2.items) === JSON.stringify([[POUP, true], [ORDEM, false]]) &&
-    m2.hint.includes('Agora é a Conta à ordem') && /principal/.test(poupSub) && mainAcc === POUP && firstAcc !== POUP,
+    m2.hint.includes('Agora é a Conta à ordem: deixa de ser, se marcares esta.') && /principal/.test(poupSub) && mainAcc === POUP && firstAcc !== POUP,
     `${JSON.stringify([m1.items, m2.items])} · ${poupSub} · ${firstAcc} → ${mainAcc}`);
+  // importar o CSV das contas só com a Conta à ordem marcada: a Poupança (a principal agora) perde a marca, sem contar como
+  // linha do ficheiro, e a pré-visualização diz qual passa a ser a principal (cancelado, para não mudar nada)
+  await page.click('#tab-mov .toolbar [data-action="import"]');
+  await pause(page, 300);
+  await page.setInputFiles('#imp-file', { name: 'contas.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('Conta;Tipo de conta;Saldo inicial;Data do saldo inicial;Fechada;Principal\r\nConta à ordem;Conta à ordem;2500;2026-01-01;não;sim') });
+  await pause(page, 400);
+  const impPreview = await page.textContent('#imp-preview');
+  const impPlan = await page.evaluate(() => planImport('Conta;Tipo de conta;Saldo inicial;Data do saldo inicial;Fechada;Principal\r\nConta à ordem;Conta à ordem;2500;2026-01-01;não;sim')
+    .items.map(i => [i.name, i.main]));
+  await page.click('#modal-footer button:has-text("Cancelar")');
+  await pause(page, 300);
+  check('importar contas: só fica uma principal e a pré-visualização diz qual', /1 contas?\b/.test(impPreview) &&
+    impPreview.includes('A conta principal passa a ser a Conta à ordem') &&
+    JSON.stringify(impPlan) === JSON.stringify([['Conta à ordem', true], ['Poupança', false]]), `${impPreview.replace(/\s+/g, ' ')} · ${JSON.stringify(impPlan)}`);
   const m3 = await toggleMain(POUP);
   check('contas: desmarcada, os movimentos novos voltam a vir na 1.ª conta', JSON.stringify(m3.items) === JSON.stringify([[POUP, false]]) &&
     await newTxAccount() === firstAcc && !(await page.textContent('#acc-list')).includes('principal'));
@@ -379,9 +394,15 @@ async function runForms(browser, SITE) {
   await page.click(`[data-edit-acc="${VELHA}"]`);
   await pause(page, 300);
   check('contas: uma conta com movimentos não tem "Apagar conta"', !(await page.locator('#modal-footer button', { hasText: 'Apagar conta' }).count()));
-  // fechar com o saldo passado para outra conta
-  await page.locator('#modal label', { hasText: 'Conta fechada' }).click();
+  // fechar com o saldo passado para outra conta; o visto "Conta fechada" fica no mesmo sítio (o "Conta principal", que some
+  // ao fechar, está por baixo dele)
+  const closedLabel = page.locator('#modal label', { hasText: 'Conta fechada' });
+  const closedY = (await closedLabel.boundingBox()).y;
+  await closedLabel.click();
   await pause(page, 150);
+  const closedY2 = (await closedLabel.boundingBox()).y;
+  check('contas: ao marcar "Conta fechada", o visto não salta e o "Conta principal" some', closedY2 === closedY &&
+    !(await page.locator('#modal label', { hasText: 'Conta principal' }).isVisible()), `${closedY} → ${closedY2}`);
   await page.locator('#modal select').nth(1).selectOption(ORDEM);
   await page.click('#modal-footer button[type=submit]');
   await pause(page, 600);

@@ -1574,13 +1574,14 @@ function accountForm(acc = null, after) {
       { name: 'acc_type', label: 'Tipo', type: 'select', options: ACCOUNT_TYPES, required: true },
       { name: 'opening_balance', label: 'Saldo inicial (€)', type: 'money', required: false,
         hint: 'O dinheiro que já estava na conta antes do primeiro movimento que vais registar. Pode ser 0.' },
-      { name: 'main', label: 'Conta principal', type: 'check', showIf: v => !v.archived,
-        hint: 'Os movimentos novos vêm nesta conta (no movimento podes escolher outra).'
-          + (otherMain ? ` Agora é a <b>${esc(otherMain.name)}</b>: deixa de ser.` : '') },
       ...(acc ? [{ name: 'archived', label: 'Conta fechada', type: 'check',
         hint: 'Fechaste a conta no banco: deixa de aparecer ao registar movimentos, mas o histórico fica e continua a contar nos gráficos e no Resumo do ano.'
           + (hasMovements ? ' Uma conta com movimentos não se apaga: fecha-se.' : '')
           + (reserved > 0 && !acc.archived ? ` Tem ${eur(reserved)} reservados para metas: tira-os ou passa-os para outra conta nas metas.` : '') }] : []),
+      // por baixo do "Conta fechada": some ao fechar a conta e, por cima dele, fazia o "Conta fechada" saltar ao carregar
+      { name: 'main', label: 'Conta principal', type: 'check', showIf: v => !v.archived,
+        hint: 'Os movimentos novos vêm nesta conta (no movimento podes escolher outra).'
+          + (otherMain ? ` Agora é a <b>${esc(otherMain.name)}</b>: deixa de ser, se marcares esta.` : '') },
       ...(canMove ? [{ name: 'close_to', label: 'Passar o saldo que sobrar para', type: 'select', required: true, showIf: v => !!v.archived,
         options: [...others, { value: 'none', label: 'Não registar (a conta fica com o saldo)' }],
         hint: `Saldo agora: ${eur(balance)}. Fica registada uma transferência com a data de hoje, para esta conta ficar a 0 € e o património deixar de a contar (com 0 €, não se regista nada).` }] : []),

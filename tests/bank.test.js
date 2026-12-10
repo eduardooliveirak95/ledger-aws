@@ -292,6 +292,31 @@ test('o backup inclui as contas (tipo, saldo inicial, se está fechada e se é a
   assert.deepEqual(run('exportRows("acc")'), [['Ordem', 'Conta à ordem', 10, '2026-01-01', 'sim', 'não'], ['Zeta', 'Dinheiro', 20, '2026-02-01', 'não', 'sim']]);
 });
 
+test('importar as contas deixa só uma principal, também com um ficheiro só com algumas', () => {
+  const acc = (id, name, extra) => ({ id, kind: 'account', name, acc_type: 'Conta à ordem', opening_balance: 0, opening_date: '2026-01-01', ...extra });
+  const row = (name, closed, main) => [name, 'Conta à ordem', 0, '2026-01-01', closed, main];
+  const plan = rows => run('planImport(toCSV(FORMATS.acc.header, rows))', { rows });
+  const mains = p => p.items.map(i => [i.name, i.main]);
+  // só a Poupança no ficheiro, marcada: a Ordem, que era a principal, e a fechada que ficou marcada (de um ficheiro antigo)
+  // perdem a marca, sem contar como linhas do ficheiro
+  reset({ accounts: [acc('ACC_aaaaaaaaaaaa', 'Ordem', { main: true }), acc('ACC_bbbbbbbbbbbb', 'Poupança'),
+    acc('ACC_cccccccccccc', 'Velha', { archived: true, main: true })] });
+  let p = plan([row('Poupança', 'não', 'sim')]);
+  assert.deepEqual(mains(p), [['Poupança', true], ['Ordem', false], ['Velha', false]]);
+  assert.deepEqual(p.unmarked.map(a => [a.id, a.kind, a.opening_balance, !!a.archived]),
+    [['ACC_aaaaaaaaaaaa', 'account', 0, false], ['ACC_cccccccccccc', 'account', 0, true]]);
+  assert.equal(p.newMain, 'Poupança');
+  // várias marcadas: fica a 1.ª por nome das abertas (uma fechada não é a principal)
+  p = plan([row('Zeta', 'não', 'sim'), row('Alfa', 'sim', 'sim'), row('Poupança', 'não', 'sim')]);
+  assert.deepEqual(mains(p), [['Zeta', false], ['Alfa', false], ['Poupança', true], ['Ordem', false], ['Velha', false]]);
+  // a mesma principal de antes: nada a mais para gravar nem aviso; sem nenhuma marcada, não se mexe nas outras
+  reset({ accounts: [acc('ACC_aaaaaaaaaaaa', 'Ordem', { main: true }), acc('ACC_bbbbbbbbbbbb', 'Poupança')] });
+  p = plan([row('Ordem', 'não', 'sim'), row('Poupança', 'não', 'não')]);
+  assert.deepEqual([mains(p), p.unmarked, p.newMain], [[['Ordem', true], ['Poupança', false]], [], undefined]);
+  p = plan([row('Poupança', 'não', 'não')]);
+  assert.deepEqual([mains(p), p.unmarked, p.newMain], [[['Poupança', false]], undefined, undefined]);
+});
+
 // API simulada para o runBankImport: devolve os itens gravados com um id
 let apiSeq = 0;
 ctx.api = { save: async items => ({ saved: items.map(it => ({ ...it, id: it.id || (it.kind === 'account' ? 'ACC_'
