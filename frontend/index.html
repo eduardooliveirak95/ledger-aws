@@ -11,7 +11,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Ledger — Finanças pessoais</title>
 <!-- Cor da barra do browser no telemóvel: o js/theme.js põe a do tema em uso -->
-<meta name="theme-color" content="#f5f3fb">
+<meta name="theme-color" content="#0d3b40">
 <!-- Instalar no ecrã principal do telemóvel ("Adicionar ao ecrã principal"): nome, ícones e abrir sem a barra do browser -->
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
@@ -22,6 +22,32 @@
 <script src="js/theme.js"></script>
 </head>
 <body>
+<!-- Ícones de linha (24 × 24, uma só cor: a do texto à volta; ver .ico no style.css). Usam-se com
+     <svg class="ico"><use href="#i-nome"/></svg>; só decoração (aria-hidden), o texto ao lado diz o que é. -->
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-home" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></symbol>
+  <symbol id="i-mov" viewBox="0 0 24 24"><path d="M4 8h15M15.5 4.5 19 8l-3.5 3.5M20 16H5M8.5 12.5 5 16l3.5 3.5"/></symbol>
+  <symbol id="i-inv" viewBox="0 0 24 24"><path d="M4 4v16h16"/><path d="m7.5 15 4-4.5 3 3L20 7.5"/></symbol>
+  <symbol id="i-loan" viewBox="0 0 24 24"><path d="M18.5 5.5 5.5 18.5"/><circle cx="7.5" cy="7.5" r="2.5"/><circle cx="16.5" cy="16.5" r="2.5"/></symbol>
+  <symbol id="i-prop" viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M9.5 20v-6h5v6"/></symbol>
+  <symbol id="i-year" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14.5" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.5"/><path d="M3 20a6 6 0 0 1 12 0M16 5.3a3.5 3.5 0 0 1 0 6.4M18 14.5a6 6 0 0 1 3 5.5"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15.5v-11M7.5 9 12 4.5 16.5 9M5 19.5h14"/></symbol>
+  <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="m4 7 8 6 8-6"/></symbol>
+  <symbol id="i-auto" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M10 5.7a9.6 9.6 0 0 1 2-.2c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.4 3.2M6.6 6.6C3.9 8.4 2.5 12 2.5 12S6 18.5 12 18.5c1.7 0 3.2-.5 4.5-1.2M9.9 9.9a3 3 0 0 0 4.2 4.2M3.5 3.5l17 17"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 8.5-8.5M16.5 6.5 19 9M14 9l2 2"/></symbol>
+  <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3.5v8"/><path d="M7 6.5a7.5 7.5 0 1 0 10 0"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M14 4.5H6.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2H14M10 12h10M16.5 8.5 20 12l-3.5 3.5"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m15.5 15.5 4.5 4.5"/></symbol>
+  <symbol id="i-print" viewBox="0 0 24 24"><path d="M7 9V4h10v5"/><rect x="4" y="9" width="16" height="7.5" rx="1.5"/><path d="M7 14h10v6H7z"/></symbol>
+</svg>
 <!-- Barra fina no topo que aparece enquanto há pedidos à API em curso (ver loading() no util.js) -->
 <div class="loading-bar" id="loading-bar"></div>
 
@@ -63,18 +89,19 @@
   </form>
 </div>
 
-<!-- TOPO NO TELEMÓVEL (até 960 px): ☰ abre a barra lateral; ao lado, o nome (leva à página inicial) e a página aberta.
-     No PC não aparece: a barra lateral está sempre à vista. -->
+<!-- TOPO NO TELEMÓVEL (até 960 px): ☰ abre a barra lateral; ao lado, o nome do separador aberto (na página inicial, o nome
+     Ledger, que leva à página inicial) e o "+ Movimento". No PC não aparece: a barra lateral está sempre à vista. -->
 <header class="mobile-bar">
-  <button class="menu-btn" id="menu-btn" aria-label="Abrir o menu" aria-controls="sidebar" aria-expanded="false">☰</button>
+  <button class="menu-btn" id="menu-btn" aria-label="Abrir o menu" aria-controls="sidebar" aria-expanded="false"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg></button>
   <button class="logo logo-btn" data-go="home" title="Página inicial">Ledger</button>
   <span class="mobile-title" id="mobile-title"></span>
+  <button class="btn accent mobile-add" data-action="tx-new">+ Movimento</button>
 </header>
 <!-- fundo escuro por trás da barra lateral aberta no telemóvel: carregar nele fecha-a -->
 <div class="side-overlay" id="side-overlay"></div>
 
 <!-- BARRA LATERAL: nome, separadores, backup, aspeto e conta. Os botões com data-go mudam de página (ver go() no app.js).
-     No telemóvel abre por cima da página, em violeta, com o património líquido, o número principal de cada separador
+     No telemóvel abre por cima da página, com o património líquido, o número principal de cada separador
      (os mesmos dos cartões da página inicial, copiados pelo renderNetWorth) e as definições fechadas. -->
 <aside class="sidebar" id="sidebar">
   <button class="logo logo-btn side-logo" data-go="home" title="Página inicial">Ledger<span> / Finanças</span></button>
@@ -83,38 +110,38 @@
     <div class="side-total-value" data-copy="nw-total">—</div>
   </div>
   <nav class="side-nav" aria-label="Separadores">
-    <button class="side-link" data-go="home"><span class="side-ico" aria-hidden="true">▦</span><span class="side-text">Início</span></button>
-    <button class="side-link" data-go="mov"><span class="side-ico" aria-hidden="true">€</span><span class="side-text">Movimentos</span><span class="side-num" data-copy="nw-accounts"></span></button>
-    <button class="side-link" data-go="inv"><span class="side-ico" aria-hidden="true">↗</span><span class="side-text">Investimentos</span><span class="side-num" data-copy="nw-investments"></span></button>
-    <button class="side-link" data-go="loan"><span class="side-ico" aria-hidden="true">%</span><span class="side-text">Créditos</span><span class="side-num" data-copy="nw-debt"></span></button>
-    <button class="side-link" data-go="prop"><span class="side-ico" aria-hidden="true">⌂</span><span class="side-text">Património</span><span class="side-num" data-copy="nw-properties"></span></button>
-    <button class="side-link" data-go="year"><span class="side-ico" aria-hidden="true">∑</span><span class="side-text">Resumo do ano</span><span class="side-num" data-copy="nw-year"></span></button>
+    <button class="side-link" data-go="home"><svg class="ico side-ico" aria-hidden="true"><use href="#i-home"/></svg><span class="side-text">Início</span></button>
+    <button class="side-link" data-go="mov"><svg class="ico side-ico" aria-hidden="true"><use href="#i-mov"/></svg><span class="side-text">Movimentos</span><span class="side-num" data-copy="nw-accounts"></span></button>
+    <button class="side-link" data-go="inv"><svg class="ico side-ico" aria-hidden="true"><use href="#i-inv"/></svg><span class="side-text">Investimentos</span><span class="side-num" data-copy="nw-investments"></span></button>
+    <button class="side-link" data-go="loan"><svg class="ico side-ico" aria-hidden="true"><use href="#i-loan"/></svg><span class="side-text">Créditos</span><span class="side-num" data-copy="nw-debt"></span></button>
+    <button class="side-link" data-go="prop"><svg class="ico side-ico" aria-hidden="true"><use href="#i-prop"/></svg><span class="side-text">Património</span><span class="side-num" data-copy="nw-properties"></span></button>
+    <button class="side-link" data-go="year"><svg class="ico side-ico" aria-hidden="true"><use href="#i-year"/></svg><span class="side-text">Resumo do ano</span><span class="side-num" data-copy="nw-year"></span></button>
     <!-- só aparece aos administradores (ver isAdmin no auth.js e o admin.js) -->
-    <button class="side-link hidden" data-go="admin" data-admin-only><span class="side-ico" aria-hidden="true">@</span><span class="side-text">Utilizadores</span></button>
+    <button class="side-link hidden" data-go="admin" data-admin-only><svg class="ico side-ico" aria-hidden="true"><use href="#i-users"/></svg><span class="side-text">Utilizadores</span></button>
   </nav>
-  <!-- Definições: no PC sempre à vista; no telemóvel fechadas, abrem no botão "⚙ Definições" -->
+  <!-- Definições: no PC sempre à vista; no telemóvel fechadas, abrem no botão "Definições" -->
   <div class="side-settings" id="side-settings">
     <button class="side-settings-btn" id="settings-btn" aria-expanded="false" aria-controls="side-settings-body">
-      <span class="side-ico" aria-hidden="true">⚙</span><span class="side-text">Definições</span>
+      <svg class="ico side-ico" aria-hidden="true"><use href="#i-settings"/></svg><span class="side-text">Definições</span>
     </button>
     <div class="side-settings-body" id="side-settings-body">
       <div class="side-group">
         <div class="side-label">Dados</div>
-        <button class="btn side-btn" id="export-all-btn" title="Descarregar todos os dados em CSV"><span class="side-btn-ico" aria-hidden="true">⬇</span><span class="side-btn-text">Backup</span></button>
+        <button class="btn side-btn" id="export-all-btn" title="Descarregar todos os dados em CSV"><svg class="ico side-btn-ico" aria-hidden="true"><use href="#i-download"/></svg><span class="side-btn-text">Backup</span></button>
         <label class="btn side-btn toggle" title="Receber todos os dias, à meia-noite (hora de Portugal), um email com o backup em CSV">
-          <span class="side-btn-ico" aria-hidden="true">✉</span><span class="side-btn-text">Backup diário</span><input type="checkbox" id="daily-backup" disabled>
+          <svg class="ico side-btn-ico" aria-hidden="true"><use href="#i-mail"/></svg><span class="side-btn-text">Backup diário</span><input type="checkbox" id="daily-backup" disabled>
         </label>
       </div>
       <div class="side-group">
         <div class="side-label">Aspeto</div>
         <div class="side-row">
-          <!-- Tema: automático (segue o telemóvel ou o PC) → claro → escuro; o texto é posto pelo app.js -->
-          <button class="btn side-btn" id="theme-btn"><span class="theme-icon side-btn-ico" aria-hidden="true">🌓</span><span class="theme-label side-btn-text">Auto</span></button>
-          <!-- modo privado: esconde os valores em euros (privateMode no util.js) -->
-          <button class="btn side-btn" id="private-btn" aria-pressed="false"><span class="theme-icon side-btn-ico" aria-hidden="true">👁</span><span class="private-label side-btn-text">Ocultar</span></button>
+          <!-- Tema: automático (segue o telemóvel ou o PC) → claro → escuro; o texto e o ícone (data-choice) são postos pelo app.js -->
+          <button class="btn side-btn" id="theme-btn" data-choice="auto"><span class="side-btn-ico" aria-hidden="true"><svg class="ico" data-ico="auto"><use href="#i-auto"/></svg><svg class="ico" data-ico="light"><use href="#i-sun"/></svg><svg class="ico" data-ico="dark"><use href="#i-moon"/></svg></span><span class="theme-label side-btn-text">Auto</span></button>
+          <!-- modo privado: esconde os valores em euros (privateMode no util.js); o ícone segue o aria-pressed -->
+          <button class="btn side-btn" id="private-btn" aria-pressed="false"><span class="side-btn-ico" aria-hidden="true"><svg class="ico" data-ico="show"><use href="#i-eye"/></svg><svg class="ico" data-ico="hide"><use href="#i-eye-off"/></svg></span><span class="private-label side-btn-text">Ocultar</span></button>
         </div>
       </div>
-      <div class="side-group">
+      <div class="side-group side-account">
         <div class="side-user">
           <!-- inicial do email; a bolinha diz se a ligação à API está bem (verde) ou falhou (vermelha) -->
           <span class="side-avatar" id="side-avatar" aria-hidden="true"></span>
@@ -124,10 +151,10 @@
         </div>
         <!-- o login antes deste (showPreviousLogin no app.js): se não fores tu, alguém tem a tua password -->
         <div class="side-prev-login hidden" id="prev-login"></div>
-        <button class="btn side-btn" id="password-btn" title="Mudar a tua password"><span class="side-btn-ico" aria-hidden="true">🔑</span><span class="side-btn-text">Password</span></button>
-        <button class="btn side-btn danger" id="logout-btn"><span class="side-btn-ico" aria-hidden="true">⏻</span><span class="side-btn-text">Sair</span></button>
+        <button class="btn side-btn" id="password-btn" title="Mudar a tua password"><svg class="ico side-btn-ico" aria-hidden="true"><use href="#i-key"/></svg><span class="side-btn-text">Password</span></button>
+        <button class="btn side-btn danger" id="logout-btn"><svg class="ico side-btn-ico" aria-hidden="true"><use href="#i-power"/></svg><span class="side-btn-text">Sair</span></button>
         <!-- sai também em todos os outros aparelhos (logoutEverywhere no app.js) -->
-        <button class="btn side-btn danger" id="logout-all-btn" title="Sair neste e em todos os outros aparelhos"><span class="side-btn-ico" aria-hidden="true">⏏</span><span class="side-btn-text">Sair em todos</span></button>
+        <button class="btn side-btn danger" id="logout-all-btn" title="Sair neste e em todos os outros aparelhos"><svg class="ico side-btn-ico" aria-hidden="true"><use href="#i-logout"/></svg><span class="side-btn-text">Sair em todos</span></button>
       </div>
     </div>
   </div>
@@ -135,12 +162,26 @@
 
 <main class="main">
   <!-- ════════ PÁGINA INICIAL: onde se entra depois do login ════════
-       Um cartão por separador, com o número principal de cada um, e o património líquido por cima
-       (contas + investimentos + imóveis − créditos; ver netWorth() no calc.js e renderNetWorth() no app.js) -->
+       O património líquido por cima (contas + investimentos + imóveis − créditos; ver netWorth() no calc.js e renderNetWorth()
+       no app.js), com o que tens e o que deves em duas barras à mesma escala, e uma linha por separador com o número principal -->
   <section id="tab-home" class="tab-panel">
     <div class="home-total">
       <div class="nw-label">Património líquido</div>
       <div class="home-total-value" id="nw-total">—</div>
+      <!-- cada parte cresce na proporção do valor (flex-grow, posto pelo renderNetWorth); o .nw-rest é o vazio até à escala -->
+      <div class="nw-bars">
+        <div class="nw-bar-head"><span>Tens</span><span class="nw-bar-total" id="nw-have">—</span></div>
+        <div class="nw-bar" aria-hidden="true">
+          <span class="nw-seg prop" id="nw-seg-prop"></span><span class="nw-seg acc" id="nw-seg-acc"></span><span class="nw-seg inv" id="nw-seg-inv"></span><span class="nw-seg nw-rest" id="nw-have-rest"></span>
+        </div>
+        <ul class="nw-legend">
+          <li><i class="key prop"></i>Imóveis <b id="nw-leg-prop">—</b></li>
+          <li><i class="key acc"></i>Contas <b id="nw-leg-acc">—</b></li>
+          <li><i class="key inv"></i>Investimentos <b id="nw-leg-inv">—</b></li>
+        </ul>
+        <div class="nw-bar-head"><span>Deves</span><span class="nw-bar-total" id="nw-owe">—</span></div>
+        <div class="nw-bar" aria-hidden="true"><span class="nw-seg debt" id="nw-seg-debt"></span><span class="nw-seg nw-rest" id="nw-owe-rest"></span></div>
+      </div>
     </div>
     <!-- Os blocos por baixo do património líquido (data-home-block) e os cartões (data-home-card) podem mudar de ordem ou
          ficar escondidos: "Personalizar", no fim da página (homeLayout no calc.js, applyHomeLayout no app.js) -->
@@ -156,8 +197,12 @@
       </div>
       <div id="close-body"></div>
     </div>
+    <!-- As 4 linhas dos separadores num painel e, por baixo, o Resumo do ano e o Utilizadores (a ordem escolhida vale dentro de
+         cada grupo; ver applyHomeLayout) -->
     <div class="home-grid" data-home-block="cards">
+      <div class="home-rows">
       <button class="home-card" data-go="mov" data-home-card="mov">
+        <svg class="ico home-ico" aria-hidden="true"><use href="#i-mov"/></svg>
         <span class="home-card-title">Movimentos</span>
         <span class="home-card-desc">Entradas, saídas e transferências entre contas</span>
         <span class="home-card-value" id="nw-accounts">—</span>
@@ -166,25 +211,31 @@
         <span class="home-card-extra" id="nw-accounts-extra"></span>
       </button>
       <button class="home-card" data-go="inv" data-home-card="inv">
+        <svg class="ico home-ico" aria-hidden="true"><use href="#i-inv"/></svg>
         <span class="home-card-title">Investimentos</span>
         <span class="home-card-desc">Quanto investiste, quanto vale e o ganho ou perda</span>
         <span class="home-card-value" id="nw-investments">—</span>
         <span class="home-card-sub">valor atual</span>
       </button>
       <button class="home-card" data-go="loan" data-home-card="loan">
+        <svg class="ico home-ico" aria-hidden="true"><use href="#i-loan"/></svg>
         <span class="home-card-title">Créditos</span>
         <span class="home-card-desc">Quanto deves, quanto já pagaste e quanto foi juro</span>
         <span class="home-card-value" id="nw-debt">—</span>
         <span class="home-card-sub">em dívida</span>
       </button>
       <button class="home-card" data-go="prop" data-home-card="prop">
+        <svg class="ico home-ico" aria-hidden="true"><use href="#i-prop"/></svg>
         <span class="home-card-title">Património</span>
         <span class="home-card-desc">Casa, terreno, garagem… e quanto valem</span>
         <span class="home-card-value" id="nw-properties">—</span>
         <span class="home-card-sub">valor dos imóveis</span>
       </button>
+      </div>
+      <div class="home-links">
       <!-- o que não se gastou este ano, até hoje (yearPeriod e periodTx no calc.js) -->
       <button class="home-card home-card-wide" data-go="year" data-home-card="year">
+        <svg class="ico home-ico" aria-hidden="true"><use href="#i-year"/></svg>
         <span class="home-card-title">Resumo do ano</span>
         <span class="home-card-desc">O ano num relance: entradas, gastos, poupança, investimentos e créditos. Dá para imprimir ou guardar em PDF.</span>
         <span class="home-card-value" id="nw-year">—</span>
@@ -192,9 +243,11 @@
       </button>
       <!-- só aparece aos administradores -->
       <button class="home-card home-card-admin hidden" data-go="admin" data-admin-only>
+        <svg class="ico home-ico" aria-hidden="true"><use href="#i-users"/></svg>
         <span class="home-card-title">Utilizadores</span>
         <span class="home-card-desc">Contas, convites e logins (só administradores)</span>
       </button>
+      </div>
     </div>
     <!-- metas de poupança (goalStatus no calc.js, renderGoals e goalForm no app.js) -->
     <div class="panel" data-home-block="goals" style="margin-top:16px">
@@ -223,48 +276,40 @@
 
   <!-- ════════ SEPARADOR: MOVIMENTOS (preenchido por renderMovements no app.js) ════════ -->
   <section id="tab-mov" class="tab-panel hidden">
-    <div class="toolbar">
-      <div class="toolbar-left">
-        <div class="seg" id="mov-period-mode">
-          <button data-mode="month" class="active">Mês</button>
-          <button data-mode="year">Ano</button>
-          <button data-mode="all">Sempre</button>
-        </div>
-        <div class="period-picker" id="mov-period-nav">
-          <button class="nav-btn" data-step="-1" aria-label="Anterior">‹</button>
-          <div class="period-label" id="mov-period-label">—</div>
-          <button class="nav-btn" data-step="1" aria-label="Seguinte">›</button>
-        </div>
-        <!-- No telemóvel, os filtros ficam recolhidos neste botão, que diz quantos estão a filtrar (movFilterCount); no PC não
-             aparece e os filtros ficam à vista -->
-        <button type="button" class="btn filters-toggle" id="mov-filters-btn" aria-expanded="false" aria-controls="mov-filters">Filtros</button>
-        <div class="mov-filters" id="mov-filters">
-          <select class="inline" id="mov-filter-account"><option value="">Todas as contas</option></select>
-          <!-- Filtros de categoria: entradas e saídas em separado, cada um com escolha múltipla (ver renderCatFilter) -->
-          <details class="multi" id="mov-filter-in"></details>
-          <details class="multi" id="mov-filter-out"></details>
-          <!-- Pesquisa na descrição, na categoria e no valor (ver matchesSearch no calc.js) -->
-          <input type="search" class="inline search" id="mov-search" placeholder="Pesquisar…" aria-label="Pesquisar nos movimentos" autocomplete="off">
-          <!-- Filtros guardados: um nome para a conta, as categorias e a pesquisa de agora (ver renderSavedFilters) -->
-          <details class="multi saved-filters" id="mov-saved"></details>
-        </div>
+    <!-- O topo: o período em grande, Mês / Ano / Sempre e o "+ Movimento" (no telemóvel está no topo da app); por baixo, os
+         filtros com a pesquisa e as ações menos usadas, só em texto (no telemóvel, os filtros e as ações deslizam para o lado) -->
+    <div class="toolbar mov-top">
+      <div class="period-picker" id="mov-period-nav">
+        <button class="nav-btn" data-step="-1" aria-label="Anterior">‹</button>
+        <div class="period-label" id="mov-period-label">—</div>
+        <button class="nav-btn" data-step="1" aria-label="Seguinte">›</button>
       </div>
-      <div class="toolbar-right">
-        <!-- Os botões menos usados num menu, para a barra não ocupar meio ecrã no telemóvel -->
-        <details class="multi more-menu" id="mov-more">
-          <summary>Mais</summary>
-          <div class="multi-panel">
-            <button type="button" class="menu-item" data-action="budgets">◎ Orçamentos</button>
-            <button type="button" class="menu-item" data-action="mov-recurring">↻ Despesas fixas</button>
-            <button type="button" class="menu-item" data-action="mov-calendar">▦ Calendário</button>
-            <button type="button" class="menu-item" data-action="mov-history">▤ Histórico por mês</button>
-            <!-- o que falta para fechar o mês que acabou (ou o mês escolhido, se já tiver acabado); ver closeModal -->
-            <button type="button" class="menu-item" data-action="close-open">✓ Fecho do mês</button>
-            <button type="button" class="menu-item" data-action="export" data-format="mov">⬇ Exportar</button>
-          </div>
-        </details>
-        <button class="btn" data-action="import" data-format="mov">⬆ Importar</button>
-        <button class="btn primary" data-action="tx-new">+ Movimento</button>
+      <div class="seg" id="mov-period-mode">
+        <button data-mode="month" class="active">Mês</button>
+        <button data-mode="year">Ano</button>
+        <button data-mode="all">Sempre</button>
+      </div>
+      <button class="btn accent mov-add" data-action="tx-new">+ Movimento</button>
+      <div class="mov-filters" id="mov-filters">
+        <select class="inline" id="mov-filter-account"><option value="">Todas as contas</option></select>
+        <!-- Filtros de categoria: entradas e saídas em separado, cada um com escolha múltipla (ver renderCatFilter) -->
+        <details class="multi" id="mov-filter-in"></details>
+        <details class="multi" id="mov-filter-out"></details>
+        <!-- Filtros guardados: um nome para a conta, as categorias e a pesquisa de agora (ver renderSavedFilters) -->
+        <details class="multi saved-filters" id="mov-saved"></details>
+      </div>
+      <!-- Pesquisa na descrição, na categoria e no valor (ver matchesSearch no calc.js) -->
+      <label class="search-box"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg>
+        <input type="search" class="inline search" id="mov-search" placeholder="Pesquisar…" aria-label="Pesquisar nos movimentos" autocomplete="off"></label>
+      <div class="mov-actions" id="mov-actions">
+        <button type="button" class="text-btn" data-action="budgets">Orçamentos</button>
+        <button type="button" class="text-btn" data-action="mov-recurring">Despesas fixas</button>
+        <button type="button" class="text-btn" data-action="mov-calendar">Calendário</button>
+        <button type="button" class="text-btn" data-action="mov-history">Histórico por mês</button>
+        <!-- o que falta para fechar o mês que acabou (ou o mês escolhido, se já tiver acabado); ver closeModal -->
+        <button type="button" class="text-btn" data-action="close-open">Fecho do mês</button>
+        <button type="button" class="text-btn" data-action="import" data-format="mov"><svg class="ico" aria-hidden="true"><use href="#i-upload"/></svg>Importar</button>
+        <button type="button" class="text-btn" data-action="export" data-format="mov"><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg>Exportar</button>
       </div>
     </div>
 
@@ -355,8 +400,8 @@
         <select class="inline" id="inv-filter"><option value="">Carteira completa</option></select>
       </div>
       <div class="toolbar-right">
-        <button class="btn" data-action="import" data-format="inv">⬆ Importar</button>
-        <button class="btn" data-action="export" data-format="inv">⬇ Exportar</button>
+        <button class="text-btn" data-action="import" data-format="inv"><svg class="ico" aria-hidden="true"><use href="#i-upload"/></svg>Importar</button>
+        <button class="text-btn" data-action="export" data-format="inv"><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg>Exportar</button>
         <button class="btn" data-action="inv-new">+ Investimento</button>
         <button class="btn" data-action="imv-new">+ Aporte / Resgate</button>
         <button class="btn primary" data-action="inv-month">Atualizar mês</button>
@@ -411,8 +456,8 @@
     <div class="toolbar">
       <div class="toolbar-left"></div>
       <div class="toolbar-right">
-        <button class="btn" data-action="import" data-format="loan">⬆ Importar</button>
-        <button class="btn" data-action="export" data-format="loan">⬇ Exportar</button>
+        <button class="text-btn" data-action="import" data-format="loan"><svg class="ico" aria-hidden="true"><use href="#i-upload"/></svg>Importar</button>
+        <button class="text-btn" data-action="export" data-format="loan"><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg>Exportar</button>
         <button class="btn" data-action="loan-new">+ Crédito</button>
         <button class="btn primary" data-action="loan-month">Atualizar mês</button>
       </div>
@@ -454,8 +499,8 @@
     <div class="toolbar">
       <div class="toolbar-left"></div>
       <div class="toolbar-right">
-        <button class="btn" data-action="import" data-format="prop">⬆ Importar</button>
-        <button class="btn" data-action="export" data-format="prop">⬇ Exportar</button>
+        <button class="text-btn" data-action="import" data-format="prop"><svg class="ico" aria-hidden="true"><use href="#i-upload"/></svg>Importar</button>
+        <button class="text-btn" data-action="export" data-format="prop"><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg>Exportar</button>
         <button class="btn primary" data-action="prop-new">+ Imóvel</button>
       </div>
     </div>
@@ -485,7 +530,7 @@
         </div>
       </div>
       <div class="toolbar-right">
-        <button class="btn primary" data-action="year-print" title="Abre a janela de impressão do browser: escolhe a impressora ou «Guardar como PDF»">🖨 Imprimir / PDF</button>
+        <button class="btn primary" data-action="year-print" title="Abre a janela de impressão do browser: escolhe a impressora ou «Guardar como PDF»"><svg class="ico" aria-hidden="true"><use href="#i-print"/></svg>Imprimir / PDF</button>
       </div>
     </div>
     <div class="year-report" id="year-report"></div>

@@ -165,6 +165,12 @@ async function sideClick(page, mobile, sel) {
   await pause(page);
 }
 
+// A página inicial: no PC pelo logótipo da barra lateral; no telemóvel, dentro dos separadores, o topo mostra o nome do
+// separador em vez do logótipo e vai-se pelo ☰ (Início)
+const goHome = (page, mobile) => mobile ? sideClick(page, true, '.side-link[data-go="home"]') : page.click('#sidebar .logo-btn');
+// O "+ Movimento": no PC na barra dos Movimentos; no telemóvel no topo (o da barra dos Movimentos fica escondido)
+const txNewSel = mobile => mobile ? '.mobile-bar [data-action="tx-new"]' : '#tab-mov .mov-add';
+
 // ── navegação, no PC e no telemóvel ──
 async function runViewport(browser, label, viewport, SITE) {
   const mobile = viewport.width <= 960;
@@ -182,17 +188,29 @@ async function runViewport(browser, label, viewport, SITE) {
   await sideClick(page, mobile, '#private-btn');
   if (mobile) { await page.keyboard.press('Escape'); await pause(page); }
   check(`${label}: modo privado esconde e mostra os valores`, hidden === '••• €' && /\d/.test(await page.textContent('#nw-total')), hidden);
+  // as barras "Tens" e "Deves" à mesma escala: a parte cheia de cada uma na proporção do valor (a maior enche a barra)
+  const bars = await page.evaluate(() => {
+    const nw = netWorth(), width = els => els.reduce((w, e) => w + e.offsetWidth, 0);
+    const fill = id => { const segs = [...document.getElementById(id).parentElement.children];
+      return width(segs.filter(e => !e.classList.contains('nw-rest'))) / width(segs); };
+    const have = Math.max(nw.properties, 0) + Math.max(nw.accounts, 0) + Math.max(nw.investments, 0), scale = Math.max(have, nw.debt);
+    return { have: fill('nw-seg-prop'), owe: fill('nw-seg-debt'), wantHave: have / scale, wantOwe: nw.debt / scale };
+  });
+  check(`${label}: as barras do que tens e do que deves à mesma escala`, Math.abs(bars.have - bars.wantHave) < 0.05 &&
+    Math.abs(bars.owe - bars.wantOwe) < 0.05 && bars.owe > 0, JSON.stringify(bars));
   check(`${label}: sem scroll horizontal na página inicial`, await noHorizontalScroll(page));
   await shot(page, `${label}-inicio`);
 
   for (const [tab, name] of Object.entries(TABS)) {
-    await page.click(mobile ? '.mobile-bar .logo-btn' : '#sidebar .logo-btn');
+    await goHome(page, mobile);
     await pause(page);
     await page.click(`.home-card[data-go="${tab}"]`);
     await pause(page, 600);
     check(`${label}: cartão ${name} abre o separador`, await visible(page, `#tab-${tab}`) && !(await visible(page, '#tab-home')) &&
       (await page.getAttribute('#sidebar .side-link.active', 'data-go')) === tab && page.url().endsWith('#' + tab), page.url());
     check(`${label}: ${name} sem scroll horizontal`, await noHorizontalScroll(page));
+    if (mobile) check(`${label}: ${name} com o nome no topo e o "+ Movimento"`, (await page.textContent('#mobile-title')) === name &&
+      await visible(page, '.mobile-bar .mobile-add') && !(await visible(page, '.mobile-bar .logo-btn')), await page.textContent('#mobile-title'));
     if (tab === 'year') {
       await page.emulateMedia({ media: 'print' });
       check(`${label}: ao imprimir, só o resumo do ano`, !(await visible(page, '#sidebar')) && await visible(page, '#year-report'));
@@ -211,10 +229,12 @@ async function runViewport(browser, label, viewport, SITE) {
   await pause(page, 800);
   check(`${label}: F5 fica no separador`, await visible(page, '#tab-inv'), page.url());
 
-  await page.click(mobile ? '.mobile-bar .logo-btn' : '#sidebar .logo-btn');
+  await goHome(page, mobile);
   await page.click('.home-card[data-go="mov"]');
   await pause(page);
-  await page.click('#tab-mov [data-action="tx-new"]');
+  check(`${label}: só um botão amarelo, o "+ Movimento"`, await page.locator('.btn.accent:visible').count() === 1 &&
+    await visible(page, txNewSel(mobile)) && !(await visible(page, txNewSel(!mobile))));
+  await page.click(txNewSel(mobile));
   await pause(page);
   check(`${label}: "+ Movimento" abre a janela, com o "Mais opções" fechado`, await page.locator('#modal.open').count() === 1 &&
     !(await page.locator('#modal details.more-fields').evaluate(e => e.open)));
@@ -331,19 +351,28 @@ async function runForms(browser, SITE) {
   check('contas: desmarcada, os movimentos novos voltam a vir na 1.ª conta', JSON.stringify(m3.items) === JSON.stringify([[POUP, false]]) &&
     await newTxAccount() === firstAcc && !(await page.textContent('#acc-list')).includes('principal'));
 
-  // a barra dos Movimentos no PC: os filtros à vista (sem o botão "Filtros") e os botões menos usados no "Mais"
-  check('barra: no PC, os filtros à vista e os botões menos usados no "Mais"', await visible(page, '#mov-filter-account') &&
-    !(await visible(page, '#mov-filters-btn')) && !(await visible(page, '#tab-mov [data-action="budgets"]')));
-  await page.click('#mov-more > summary');
-  await pause(page, 150);
-  const moreShown = await visible(page, '#tab-mov [data-action="budgets"]');
-  await shot(page, 'movimentos-mais');
-  await page.click('#mov-more [data-action="mov-calendar"]');
+  // a barra dos Movimentos no PC: os filtros e, por baixo, as ações secundárias à vista, só em texto; o total das contas com
+  // o duplo sublinhado
+  check('barra: no PC, os filtros e as ações à vista, só em texto', await visible(page, '#mov-filter-account') &&
+    await visible(page, '#mov-actions [data-action="budgets"]') && await page.locator('#mov-actions button').count() >= 7 &&
+    await page.locator('#mov-actions button:not(.text-btn)').count() === 0);
+  check('contas: o total com duplo sublinhado', await page.locator('#acc-list .list-item.total .li-value')
+    .evaluate(e => getComputedStyle(e).borderBottomStyle) === 'double');
+  await shot(page, 'movimentos-barra');
+  await page.click('#mov-actions [data-action="mov-calendar"]');
   await pause(page, 300);
-  check('barra: o "Mais" mostra os botões e, ao escolher um, abre a janela e fecha o menu', moreShown &&
-    /Calendário/.test(await page.textContent('#modal-title')) && !(await page.locator('#mov-more').evaluate(e => e.open)),
-    await page.textContent('#modal-title'));
+  check('barra: o "Calendário" abre a janela', /Calendário/.test(await page.textContent('#modal-title')), await page.textContent('#modal-title'));
   await page.keyboard.press('Escape');
+  await pause(page, 200);
+  // com a janela do PC mais estreita (ainda com a barra lateral à vista) a barra dos Movimentos continua a caber, com o
+  // "+ Movimento" à vista
+  for (const width of [961, 1000, 1100]) {
+    await page.setViewportSize({ width, height: 860 });
+    await pause(page, 200);
+    check(`barra: a ${width} px cabe, com o "+ Movimento" à vista`, await noHorizontalScroll(page) &&
+      await page.locator('#tab-mov .mov-add').evaluate(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right <= innerWidth; }));
+  }
+  await page.setViewportSize({ width: 1280, height: 860 });
   await pause(page, 200);
 
   // mudar a categoria na tabela: carregar nela abre a lista (com a de agora marcada); escrever filtra e Enter grava logo;
@@ -646,7 +675,6 @@ async function runNews(browser, SITE) {
   await page.keyboard.press('Escape');
   await page.click('.home-card[data-go="mov"]');
   await pause(page, 500);
-  await page.click('#mov-more > summary');   // está no menu "Mais"
   await page.click('#tab-mov [data-action="close-open"]');
   await pause(page, 300);
   check('fecho do mês: o "✓ Fecho do mês" dos Movimentos mostra o mês fechado, com o resumo', await page.locator('#modal [data-close-modal]').count() === 1 &&
@@ -677,14 +705,16 @@ async function runNews(browser, SITE) {
   check('registo rápido: grava o movimento', quick.kind === 'transaction' && quick.amount === 1.5 && quick.direction === 'out' &&
     quick.category === 'Restauração' && JSON.stringify(quick.tags) === '["trabalho"]' && quick.date === yesterday, JSON.stringify(quick));
 
-  // a página inicial à medida: esconder as metas, subir a evolução e o resumo do ano, guardar; e repor
+  // a página inicial à medida: esconder as metas, subir a evolução e os Créditos, guardar; e repor (o Resumo do ano fica
+  // sempre por baixo das linhas dos separadores: a ordem dos cartões vale dentro de cada grupo)
   await page.click(mobileSafeHome);
   await pause(page, 400);
   await page.click('[data-action="home-layout"]');
   await pause(page, 300);
   await page.locator('#modal .layout-row', { hasText: 'Metas de poupança' }).locator('input').uncheck();
   for (let i = 0; i < 3; i++) await page.locator('#modal .layout-row', { hasText: 'Evolução do património' }).locator('[data-lay-move="-1"]').click();
-  for (let i = 0; i < 4; i++) await page.locator('#modal .layout-row', { hasText: 'Resumo do ano' }).locator('[data-lay-move="-1"]').click();
+  for (let i = 0; i < 2; i++) await page.locator('#modal .layout-row', { hasText: 'Créditos' }).locator('[data-lay-move="-1"]').click();
+  await page.locator('#modal .layout-row', { hasText: 'Resumo do ano' }).locator('[data-lay-move="-1"]').click();
   await shot(page, 'pagina-inicial-personalizar');
   await page.click('#modal-footer button.primary');
   await pause(page, 500);
@@ -693,10 +723,10 @@ async function runNews(browser, SITE) {
     cards: [...document.querySelectorAll('.home-grid [data-home-card]')].map(e => e.dataset.homeCard),
     goalsOff: document.querySelector('[data-home-block="goals"]').classList.contains('layout-off') }));
   check('página inicial: grava a ordem e os escondidos', lay.kind === 'layout' && lay.id === 'LAYOUT_home' &&
-    JSON.stringify(lay.blocks) === '["alerts","chart","close","cards","goals"]' && JSON.stringify(lay.cards) === '["year","mov","inv","loan","prop"]' &&
+    JSON.stringify(lay.blocks) === '["alerts","chart","close","cards","goals"]' && JSON.stringify(lay.cards) === '["loan","mov","inv","year","prop"]' &&
     JSON.stringify(lay.hidden) === '["goals"]', JSON.stringify(lay));
   check('página inicial: mostra-a pela ordem nova, sem as metas', order.goalsOff && !(await visible(page, '#goals')) &&
-    order.blocks.join() === 'alerts,chart,close,cards,goals' && order.cards.join() === 'year,mov,inv,loan,prop', JSON.stringify(order));
+    order.blocks.join() === 'alerts,chart,close,cards,goals' && order.cards.join() === 'loan,mov,inv,prop,year', JSON.stringify(order));
   await shot(page, 'pagina-inicial-a-medida');
   await page.click('[data-action="home-layout"]');
   await pause(page, 300);
@@ -723,20 +753,26 @@ async function runNews(browser, SITE) {
   await pause(phone, 500);
   check('telemóvel: o registo rápido nos Movimentos', await visible(phone, '#quick-text') && await noHorizontalScroll(phone));
   await phone.locator('#quick-entry').screenshot({ path: path.join(OUT, 'telemovel-registo-rapido.png') });
-  // os filtros recolhidos no botão "Filtros", que os abre e diz quantos estão a filtrar; o "Mais" abre dentro do ecrã
-  check('telemóvel: os filtros recolhidos no botão "Filtros"', await visible(phone, '#mov-filters-btn') && !(await visible(phone, '#mov-filter-account')));
-  await phone.click('#mov-filters-btn');
-  await pause(phone, 200);
+  // os filtros e as ações em linhas que deslizam para o lado (a página não ganha scroll horizontal); a lista de um filtro abre
+  // por baixo, dentro do ecrã; os indicadores em 2×2; os botões com pelo menos 44 px de altura
+  const slides = sel => phone.locator(sel).evaluate(e => getComputedStyle(e).overflowX === 'auto' && e.scrollWidth > e.clientWidth);
+  check('telemóvel: os filtros e as ações à vista, em linhas que deslizam', await visible(phone, '#mov-filter-account') &&
+    await slides('#mov-actions') && await noHorizontalScroll(phone));
   await phone.fill('#mov-search', 'mercearia');
   await pause(phone, 500);
-  check('telemóvel: o botão abre os filtros e diz quantos estão a filtrar', await visible(phone, '#mov-filter-account') &&
-    (await phone.textContent('#mov-filters-btn')).trim() === 'Filtros (1)' && await noHorizontalScroll(phone), await phone.textContent('#mov-filters-btn'));
-  await phone.locator('#tab-mov .toolbar').screenshot({ path: path.join(OUT, 'telemovel-filtros.png') });
-  await phone.click('#mov-more > summary');
+  await phone.locator('#tab-mov .mov-top').screenshot({ path: path.join(OUT, 'telemovel-filtros.png') });
+  await phone.click('#mov-filter-out > summary');
   await pause(phone, 150);
-  check('telemóvel: o menu "Mais" abre dentro do ecrã', await phone.locator('#mov-more .multi-panel').evaluate(e => {
-    const r = e.getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth; }) && await noHorizontalScroll(phone));
-  await shot(phone, 'telemovel-mais');
+  check('telemóvel: a lista de um filtro abre dentro do ecrã', await phone.locator('#mov-filter-out .multi-panel').evaluate(e => {
+    const r = e.getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }) &&
+    await noHorizontalScroll(phone));
+  await shot(phone, 'telemovel-filtro-aberto');
+  await phone.click('#mov-filter-out > summary');
+  const stats = await phone.$$eval('#tab-mov .stats .stat', els => els.map(e => Math.round(e.getBoundingClientRect().left)));
+  check('telemóvel: os 4 indicadores em 2×2', stats.length === 4 && stats[0] === stats[2] && stats[1] === stats[3] && stats[0] < stats[1], stats.join());
+  const small = await phone.$$eval('.mobile-bar button, #mov-actions button, .mov-top .seg button, .mov-top .nav-btn', els =>
+    els.filter(e => e.offsetParent && e.getBoundingClientRect().height < 44).map(e => e.textContent.trim() || e.className));
+  check('telemóvel: os botões do topo e da barra dos Movimentos com 44 px ou mais', small.length === 0, small.join(' | '));
   await phone.close();
 }
 const mobileSafeHome = '#sidebar .logo-btn';

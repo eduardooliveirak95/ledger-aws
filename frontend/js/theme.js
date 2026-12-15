@@ -7,9 +7,9 @@
 
 const THEME_KEY = 'ledger.theme';
 const THEME_CHOICES = ['auto', 'light', 'dark'];
-// Ícone, texto e explicação do botão do tema (na barra lateral) para cada escolha. Em emoji, como os outros botões
-// da barra: o tipo de letra da app não tem símbolos como ◐ ou ☀ e o browser mostrava-os minúsculos
-const THEME_LABELS = { auto: ['🌓', 'Auto'], light: ['☀️', 'Claro'], dark: ['🌙', 'Escuro'] };
+// Texto e explicação do botão do tema (na barra lateral) para cada escolha. O ícone (meio círculo, sol ou lua) é um SVG do
+// index.html, que o CSS mostra conforme o data-choice do botão (ver updateThemeButton no app.js)
+const THEME_LABELS = { auto: 'Auto', light: 'Claro', dark: 'Escuro' };
 const THEME_TITLES = {
   auto: 'Tema automático: segue o modo do telemóvel ou do PC. Carrega para mudar',
   light: 'Tema sempre claro. Carrega para mudar',
@@ -32,14 +32,14 @@ function nextThemeChoice(choice) {
   return THEME_CHOICES[(THEME_CHOICES.indexOf(choice) + 1) % THEME_CHOICES.length];
 }
 
-// Põe o tema em uso na página e a cor da barra do browser no telemóvel; avisa a app se mudou
+// Põe o tema em uso na página e a cor da barra do browser no telemóvel (a do topo da app, --side); avisa a app se mudou
 function applyTheme() {
   const root = document.documentElement;
   const theme = effectiveTheme(themeChoiceNow, systemDark.matches);
   const changed = root.dataset.theme !== theme;
   root.dataset.theme = theme;
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = getComputedStyle(root).getPropertyValue('--bg').trim();
+  if (meta) meta.content = getComputedStyle(root).getPropertyValue('--side').trim();
   if (changed) document.dispatchEvent(new Event('ledger-theme'));
 }
 

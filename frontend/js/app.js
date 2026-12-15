@@ -355,6 +355,20 @@ $('#settings-btn').addEventListener('click', () => {
 $('#export-all-btn').addEventListener('click', closeSidebar);
 $('#password-btn').addEventListener('click', closeSidebar);
 
+// Valores em destaque (indicadores e património líquido): o CSS diminui a letra quando o valor não cabe na largura dele sem
+// partir a linha, e para isso precisa de saber quantos carateres tem (--chars). Numa faixa de indicadores conta o valor mais
+// comprido (posto na faixa, que o passa aos indicadores), para ficarem todos do mesmo tamanho. Vê sempre que o conteúdo da
+// página muda, para valer em todos os separadores sem mexer em cada um.
+function fitValues() {
+  const longest = new Map();
+  for (const el of $$('.stat-value, .home-total-value')) {
+    const box = el.closest('.stats') || el;
+    longest.set(box, Math.max(longest.get(box) || 1, el.textContent.trim().length));
+  }
+  longest.forEach((n, box) => box.style.setProperty('--chars', n));
+}
+new MutationObserver(fitValues).observe($('.main'), { subtree: true, childList: true, characterData: true });
+
 // Redesenha os números da página inicial e o separador visível (os outros são desenhados quando se abrem)
 function renderAll() {
   renderNetWorth();
@@ -366,16 +380,19 @@ function renderAll() {
   if (S.tab === 'admin') renderAdmin();
 }
 
-// Os números da página inicial: contas, investimentos, imóveis, dívidas e o poupado este ano (nos cartões) e património líquido.
-// Os avisos, as metas de poupança e o gráfico da evolução só são desenhados com a página inicial à vista (como os gráficos
-// dos separadores).
+// Os números da página inicial: contas, investimentos, imóveis, dívidas e o poupado este ano (nas linhas) e património líquido,
+// com as barras do que tens e do que deves. Os avisos, as metas de poupança e o gráfico da evolução só são desenhados com a
+// página inicial à vista (como os gráficos dos separadores).
 function renderNetWorth() {
   const nw = netWorth();
   $('#nw-accounts').textContent = eur(nw.accounts);
   $('#nw-investments').textContent = eur(nw.investments);
   $('#nw-properties').textContent = eur(nw.properties);
   $('#nw-debt').textContent = nw.debt ? '−' + eur(nw.debt) : eur(0);
+  $('#nw-debt').classList.toggle('neg', nw.debt > 0);
   $('#nw-total').textContent = eur(nw.total);
+  $('#nw-total').classList.toggle('neg', nw.total < 0);
+  renderNetWorthBars(nw);
   // no cartão dos Movimentos: o saldo previsto no fim do mês (se for diferente do de hoje) e para quantos meses de gastos dá
   const fc = monthForecast(), em = emergencyMonths();
   const extra = [];
@@ -399,6 +416,33 @@ function renderNetWorth() {
     if (!off.has('chart')) renderNetWorthChart();
   }
   renderClose();   // o cartão do fecho do mês (na página inicial) e a janela dele, se estiver aberta
+}
+
+// As barras do painel do património: "Tens" (imóveis, contas e investimentos) e "Deves" (créditos), à mesma escala (a maior
+// das duas). Tens − Deves = património líquido. Contas com saldo negativo contam no "Tens" e aparecem com "−" na legenda, mas
+// não ocupam barra; sem nada, as barras ficam vazias. Cada parte cresce na proporção do valor (flex-grow) e o .nw-rest fica
+// com o que falta até à escala. No modo privado as barras continuam (como as percentagens): só os valores ficam escondidos.
+function renderNetWorthBars(nw) {
+  const parts = { prop: nw.properties, acc: nw.accounts, inv: nw.investments };
+  const have = parts.prop + parts.acc + parts.inv;
+  const shown = Object.values(parts).reduce((sum, v) => sum + Math.max(v, 0), 0);
+  const scale = Math.max(shown, nw.debt, 0);
+  const grow = (id, v) => {
+    const f = scale > 0 ? Math.max(v, 0) / scale : 0;
+    $('#' + id).style.flexGrow = f;
+    $('#' + id).classList.toggle('hidden', f <= 0);
+  };
+  for (const [k, v] of Object.entries(parts)) {
+    grow('nw-seg-' + k, v);
+    $('#nw-leg-' + k).textContent = eur(v);
+    $('#nw-leg-' + k).classList.toggle('neg', v < 0);
+  }
+  grow('nw-have-rest', scale - shown);
+  grow('nw-seg-debt', nw.debt);
+  grow('nw-owe-rest', scale - nw.debt);
+  $('#nw-have').textContent = eur(have);
+  $('#nw-have').classList.toggle('neg', have < 0);
+  $('#nw-owe').textContent = eur(nw.debt);
 }
 
 // Gráfico da página inicial: o património líquido no fim de cada mês; a tooltip mostra de que é feito
@@ -682,18 +726,21 @@ function alertAction(type, arg) {
 
 // ── página inicial à medida (homeLayout no calc.js; janela "Personalizar a página inicial") ──
 // Põe os blocos e os cartões pela ordem escolhida e esconde os escondidos (classe layout-off, à parte do hidden que cada bloco
-// tem quando não há nada para mostrar). Os blocos ficam antes do botão "Personalizar" e os cartões antes do Utilizadores, que
-// estão sempre no fim. Só mexe na ordem se ela mudou: mudar um gráfico de sítio sem precisar fazia-o piscar.
+// tem quando não há nada para mostrar). Os blocos ficam antes do botão "Personalizar". Os cartões estão em dois grupos: as 4
+// linhas dos separadores num painel e, por baixo, o Resumo do ano antes do Utilizadores (sempre no fim); a ordem escolhida vale
+// dentro de cada grupo. Só mexe na ordem se ela mudou: mudar um gráfico de sítio sem precisar fazia-o piscar.
 function applyHomeLayout() {
-  const lay = homeLayout(), home = $('#tab-home'), grid = $('.home-grid', home);
+  const lay = homeLayout(), home = $('#tab-home'), rows = $('.home-rows', home), links = $('.home-links', home);
   const place = (items, attr, parent, before) => {
     const els = items.map(x => $(`[${attr}="${x.id}"]`, parent));
     items.forEach((x, i) => els[i].classList.toggle('layout-off', x.hidden));
     const now = $$(`[${attr}]`, parent);
     if (els.some((el, i) => now[i] !== el)) for (const el of els) parent.insertBefore(el, before);
   };
+  const inGroup = group => lay.cards.filter(c => $(`[data-home-card="${c.id}"]`, group));
   place(lay.blocks, 'data-home-block', home, $('#home-edit'));
-  place(lay.cards, 'data-home-card', grid, $('.home-card-admin', grid));
+  place(inGroup(rows), 'data-home-card', rows, null);
+  place(inGroup(links), 'data-home-card', links, $('.home-card-admin', links));
   return lay;
 }
 // A janela "Personalizar a página inicial": uma caixa para mostrar ou esconder cada bloco e cada cartão e ↑ ↓ para os mudar de
@@ -710,7 +757,7 @@ function homeLayoutModal() {
     </div>`).join('')}</div>`;
   const draw = () => {
     body.innerHTML = `<div class="modal-hint">Escolhe o que aparece na página inicial e por que ordem (↑ ↓). O património líquido fica sempre
-      no topo e o separador Utilizadores, se o tiveres, no fim. Fica guardado na tua conta, igual em todos os aparelhos.</div>
+      no topo e o Resumo do ano e o separador Utilizadores, se o tiveres, por baixo dos outros cartões. Fica guardado na tua conta, igual em todos os aparelhos.</div>
       ${group('blocks', 'Blocos')}${group('cards', 'Cartões dos separadores')}`;
   };
   body.addEventListener('change', e => {
@@ -739,7 +786,7 @@ function homeLayoutModal() {
   ] });
 }
 
-// ── fecho do mês (cartão da página inicial e janela do "✓ Fecho do mês" no menu "Mais" dos Movimentos; monthClose no calc.js) ──
+// ── fecho do mês (cartão da página inicial e janela do "Fecho do mês" nas ações dos Movimentos; monthClose no calc.js) ──
 // No início de cada mês, o que falta para dar por fechado o mês que acabou: marcar as contas com o extrato importado e o saldo
 // conferido, os valores dos investimentos e os saldos dos créditos, o "a receber" e os movimentos em "Outros"; e o resumo do mês.
 // O cartão aparece desde o dia 1 até se carregar em "Fechar <mês>" (o registo MCL_<mês> fica com closed); a janela abre qualquer
@@ -1045,14 +1092,6 @@ $$('#mov-period-nav .nav-btn').forEach(b => b.addEventListener('click', () => {
   S.movAnchor = addMonths(S.movAnchor, Number(b.dataset.step) * (S.movMode === 'year' ? 12 : 1));
   renderMovements();
 }));
-// No telemóvel: mostrar ou esconder os filtros (no PC estão sempre à vista e o botão não aparece)
-$('#mov-filters-btn').addEventListener('click', e => {
-  const open = $('#mov-filters').classList.toggle('open');
-  e.currentTarget.setAttribute('aria-expanded', String(open));
-});
-// O menu "Mais": fecha depois de escolher (o botão faz o que diz pelo encaminhamento dos cliques, mais abaixo)
-$('#mov-more').addEventListener('click', e => { if (e.target.closest('[data-action]')) $('#mov-more').open = false; });
-
 // Filtros por conta e por categoria
 $('#mov-filter-account').addEventListener('change', e => { S.movAccount = e.target.value; renderMovements(); });
 // Pesquisa: redesenha 200 ms depois de se parar de escrever (para não redesenhar a cada tecla)
@@ -1162,10 +1201,6 @@ function renderMovements() {
   S.movCatIn = renderCatFilter($('#mov-filter-in'), 'movCatIn', 'Entradas', catsIn, activeOut);
   S.movCatOut = renderCatFilter($('#mov-filter-out'), 'movCatOut', 'Saídas', catsOut, activeIn);
   renderSavedFilters();
-  // o botão dos filtros (só no telemóvel): quantos estão a filtrar, a cor do destaque quando há algum
-  const nFilters = movFilterCount(movFilterNow());
-  $('#mov-filters-btn').textContent = nFilters ? `Filtros (${nFilters})` : 'Filtros';
-  $('#mov-filters-btn').classList.toggle('active', nFilters > 0);
 
   // Período escolhido e os movimentos que lhe pertencem
   const { from, to } = periodBounds(S.movMode, S.movAnchor);
@@ -1295,7 +1330,7 @@ function renderMovements() {
   };
   const accsOpen = sortByName(D.accounts.filter(a => !a.archived)), accsClosed = sortByName(D.accounts.filter(a => a.archived));
   $('#acc-list').innerHTML = D.accounts.length ? accsOpen.map(accItem).join('')
-    + `<div class="list-item"><div class="li-name">Total</div><div class="li-value">${eur(totalAccountsBalance(todayISO()))}</div></div>`
+    + `<div class="list-item total"><div class="li-name">Total</div><div class="li-value">${eur(totalAccountsBalance(todayISO()))}</div></div>`
     + (accsClosed.length ? `<details class="closed-accs"><summary>Contas fechadas (${accsClosed.length})</summary>${accsClosed.map(accItem).join('')}</details>` : '')
     : `<div class="empty">Ainda não tens contas.<br>Cria uma para começares a registar movimentos.<br><button class="btn primary" data-action="acc-new">+ Criar conta</button></div>`;
 
@@ -1875,7 +1910,7 @@ function historyGrid() {
   });
 }
 
-// ── orçamentos por categoria ("◎ Orçamentos" no menu "Mais" dos Movimentos e "Editar" no painel dos orçamentos) ──
+// ── orçamentos por categoria ("Orçamentos" nas ações dos Movimentos e "Editar" no painel dos orçamentos) ──
 // Uma linha por categoria de saídas (sem investimentos nem amortizações), com o que se gastou em média nos
 // 12 meses anteriores para ajudar a escolher e o limite por mês ou por ano. Vazio = sem orçamento (apaga o que houver).
 function budgetsModal() {
@@ -1952,7 +1987,7 @@ function budgetsModal() {
   });
 }
 
-// ── despesas fixas e subscrições ("↻ Despesas fixas" no menu "Mais" dos Movimentos) ──
+// ── despesas fixas e subscrições ("Despesas fixas" nas ações dos Movimentos) ──
 // As saídas que se repetem todos os meses (recurringExpenses no calc.js), com o total por mês e por ano.
 // Carregar numa descrição mostra esses movimentos na tabela.
 function recurringModal() {
@@ -1985,7 +2020,7 @@ function recurringModal() {
   modal.open({ title: 'Despesas fixas e subscrições', body, wide: true, footer: [{ label: 'Fechar', onClick: () => modal.close() }] });
 }
 
-// ── calendário do mês ("▦ Calendário" no menu "Mais" dos Movimentos; monthCalendar no calc.js) ──
+// ── calendário do mês ("Calendário" nas ações dos Movimentos; monthCalendar no calc.js) ──
 // As entradas e saídas habituais no dia em que costumam acontecer e o saldo previsto no fim de cada dia, na conta do filtro
 // (ou em todas). No PC é uma grelha de segunda a domingo; no telemóvel, uma lista só com os dias que têm alguma coisa.
 const CAL_WEEKDAYS = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'];
@@ -3133,9 +3168,8 @@ document.addEventListener('click', e => {
 // os gráficos têm de voltar a ler as cores e ser desenhados de novo.
 function updateThemeButton() {
   const btn = $('#theme-btn');
-  const [icon, text] = THEME_LABELS[themeChoice()];
-  btn.querySelector('.theme-icon').textContent = icon;
-  btn.querySelector('.theme-label').textContent = text;
+  btn.dataset.choice = themeChoice();   // o CSS mostra o ícone desta escolha (sol, lua ou meio círculo)
+  btn.querySelector('.theme-label').textContent = THEME_LABELS[themeChoice()];
   btn.title = THEME_TITLES[themeChoice()];
   btn.setAttribute('aria-label', THEME_TITLES[themeChoice()]);   // o texto visível só diz a escolha; aqui vai a explicação
 }
@@ -3144,8 +3178,7 @@ updateThemeButton();
 
 // Modo privado (ver privateMode no util.js): o botão esconde ou mostra os valores e volta a desenhar tudo
 function updatePrivateButton() {
-  const btn = $('#private-btn');
-  btn.querySelector('.theme-icon').textContent = privateMode ? '🙈' : '👁';
+  const btn = $('#private-btn');   // o ícone (olho aberto ou riscado) segue o aria-pressed, no CSS
   btn.querySelector('.private-label').textContent = privateMode ? 'Mostrar' : 'Ocultar';
   btn.title = privateMode ? 'Mostrar os valores' : 'Esconder os valores (modo privado)';
   btn.setAttribute('aria-label', btn.title);
@@ -3172,7 +3205,7 @@ function checkIdle() {
   updatePrivateButton();
   destroyCharts();
   renderAll();
-  toast(`Valores escondidos ao fim de ${IDLE_MINUTES} minutos sem mexer (👁 para os mostrar)`);
+  toast(`Valores escondidos ao fim de ${IDLE_MINUTES} minutos sem mexer ("Mostrar", na barra lateral, volta a mostrá-los)`);
 }
 // A mesma volta confere a sessão: se o ID token expirou, tokenForApi renova-o (uma renovação por hora, no máximo); e, a cada
 // minuto com a página à vista, checkSession pergunta ao Cognito se a sessão ainda vale: depois de um "Sair em todos" noutro

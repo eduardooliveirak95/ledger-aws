@@ -10,7 +10,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const CODE = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'js', 'theme.js'), 'utf8');
-const BG = { light: '#f5f3fb', dark: '#13111b' };   // --bg de cada tema no style.css
+const BG = { light: '#0d3b40', dark: '#061215' };   // --side de cada tema no style.css (a cor do topo da app no telemóvel)
 
 // Abre o theme.js com: o que está guardado (stored), o modo do sistema (dark) e, se storageBroken,
 // um localStorage que dá erro (ex.: o browser não deixa guardar)
@@ -27,7 +27,7 @@ function open({ stored = null, dark = false, storageBroken = false } = {}) {
       ? { getItem() { throw new Error('bloqueado'); }, setItem() { throw new Error('bloqueado'); } }
       : { getItem: k => (k in saved ? saved[k] : null), setItem: (k, v) => { saved[k] = String(v); } },
     document: { documentElement: root, querySelector: () => meta, dispatchEvent: e => events.push(e.type) },
-    getComputedStyle: el => ({ getPropertyValue: name => (name === '--bg' ? ' ' + BG[el.dataset.theme] : '') }),
+    getComputedStyle: el => ({ getPropertyValue: name => (name === '--side' ? ' ' + BG[el.dataset.theme] : '') }),
     Event: class { constructor(type) { this.type = type; } },
   });
   vm.runInContext(CODE, ctx, { filename: 'theme.js' });
