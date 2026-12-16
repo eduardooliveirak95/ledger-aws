@@ -57,6 +57,7 @@ function logout() {
   $('#daily-backup').checked = false;
   $('#daily-backup').disabled = true;
   clearAdmin();
+  forgetMovView();   // quem entrar a seguir começa nos Movimentos em "Mês", sem os filtros de quem saiu
   goHomeNow();       // quem entrar a seguir começa na página inicial
   renderNetWorth();  // com os dados já vazios: tira os números, as metas e os avisos de quem saiu (cartões e barra lateral)
   updateAdminUi();   // já sem sessão: esconde o selo e o separador Utilizadores
@@ -233,6 +234,7 @@ async function loadData() {
   try {
     D = { ...emptyData(), ...(await api.loadAll()) };
     setStatus(true);
+    if (!movViewReady) restoreMovView();   // o que estava escolhido nos Movimentos antes do F5 (já com as contas e as categorias)
     renderAll();
   } catch (e) {
     setStatus(false);
@@ -293,6 +295,7 @@ function showTab(tab) {
     else b.removeAttribute('aria-current');
   });
   $('#mobile-title').textContent = TABS[tab] || '';
+  closePeriodGrid();   // a grelha do período fica fixa no ecrã: não pode ficar por cima de outra página (ex.: no "voltar")
   closeSidebar();
 }
 // Muda de página e desenha-a (render = false: só muda, sem desenhar). Não mexe no endereço: ver go().
@@ -417,6 +420,7 @@ function renderNetWorth() {
     if (!off.has('chart')) renderNetWorthChart();
   }
   renderClose();   // o cartão do fecho do mês (na página inicial) e a janela dele, se estiver aberta
+  renderAttention();
 }
 
 // As barras do painel do património: "Tens" (imóveis, contas e investimentos) e "Deves" (créditos), à mesma escala (as
@@ -694,6 +698,20 @@ function dismissedAlerts() {
 function dismissAlert(id) {
   try { localStorage.setItem(DISMISSED_KEY, JSON.stringify([...dismissedAlerts().filter(x => x !== id), id].slice(-100))); } catch { /* sem armazenamento */ }
   renderAlerts();
+  renderAttention();
+}
+// O número de coisas por ver na página inicial (homeAttention no calc.js), ao lado do "Início" na barra lateral e no ☰ do
+// telemóvel. Sem nada por ver, não aparece. O número está escondido dos leitores de ecrã: eles leem-no no nome do botão.
+function renderAttention() {
+  const n = homeAttention(dismissedAlerts()).total, what = `${n} ${n === 1 ? 'coisa' : 'coisas'} por ver no Início`;
+  for (const id of ['#home-badge', '#menu-badge']) {
+    $(id).textContent = n > 99 ? '99+' : String(n);
+    $(id).classList.toggle('hidden', !n);
+  }
+  $('#home-badge').title = n ? what : '';
+  if (n) $('#side-home').setAttribute('aria-label', `Início, ${what.replace(' no Início', '')}`);
+  else $('#side-home').removeAttribute('aria-label');
+  $('#menu-btn').setAttribute('aria-label', n ? `Abrir o menu (${what})` : 'Abrir o menu');
 }
 function renderAlerts() {
   const hidden = new Set(dismissedAlerts());
@@ -1086,13 +1104,108 @@ async function deleteReservation(id) {
 // Controlos do período: Mês / Ano / Tudo e as setas ‹ › para andar para trás e para a frente
 $$('#mov-period-mode button').forEach(b => b.addEventListener('click', () => {
   S.movMode = b.dataset.mode;
-  $$('#mov-period-mode button').forEach(x => x.classList.toggle('active', x === b));
-  renderMovements();
+  renderMovements();   // marca o escolhido
 }));
 $$('#mov-period-nav .nav-btn').forEach(b => b.addEventListener('click', () => {
   S.movAnchor = addMonths(S.movAnchor, Number(b.dataset.step) * (S.movMode === 'year' ? 12 : 1));
   renderMovements();
 }));
+// ── o que está escolhido nos Movimentos (movView no calc.js): fica até fechar o separador ──
+// O período, a conta, as categorias e a pesquisa ficam no sessionStorage ("ledger.movView"), como a sessão: um F5 ou voltar de
+// outra página não os perde; fechar o separador ou sair volta a "Mês" (o de agora) e sem filtros (um filtro esquecido de outro
+// dia não baralha os totais, e quem entrar a seguir no mesmo browser não vê a pesquisa de quem saiu). Só se lê uma vez por
+// login, quando os dados chegam, e só se grava a partir daí: antes, o renderMovements tirava as contas e as categorias que
+// ainda não conhecia.
+const MOV_VIEW_KEY = 'ledger.movView';
+let movViewReady = false;
+function applyMovView(v) {
+  Object.assign(S, { movMode: v.mode, movAnchor: v.anchor, movAccount: v.account, movCatIn: v.catIn, movCatOut: v.catOut, movSearch: v.search });
+  $('#mov-search').value = v.search;
+}
+function restoreMovView() {
+  let saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem(MOV_VIEW_KEY) || 'null'); } catch { /* estragado ou sem armazenamento */ }
+  applyMovView(movView(saved));
+  movViewReady = true;
+}
+function saveMovView() {
+  if (!movViewReady) return;
+  const v = { mode: S.movMode, anchor: S.movAnchor, account: S.movAccount, catIn: S.movCatIn, catOut: S.movCatOut, search: S.movSearch };
+  try { sessionStorage.setItem(MOV_VIEW_KEY, JSON.stringify(v)); } catch { /* sem armazenamento: fica só até ao F5 */ }
+}
+function forgetMovView() {
+  try { sessionStorage.removeItem(MOV_VIEW_KEY); } catch { /* sem armazenamento */ }
+  movViewReady = false;
+  applyMovView(movView(null));
+}
+// Sem sessão (também quando o browser reabre o separador e o auth.js a apaga), o que estava guardado era de quem saiu
+if (!store.get('refreshToken')) forgetMovView();
+
+// ── a grelha do período (periodGrid no calc.js) ──
+// Carregar no mês (ou no ano) abre os 12 meses de um ano, com ‹ › para outro ano, ou os anos, para saltar logo para lá em vez
+// de carregar muitas vezes nas setas. Os meses sem movimentos ficam mais claros, mas escolhem-se na mesma (para meter
+// movimentos num mês vazio). Abre fixa no ecrã, como a lista das categorias; fecha ao escolher, com Esc (o foco volta ao
+// período), ao carregar fora e ao mudar de página.
+let periodPop = null;   // a grelha aberta: { el, year (o ano à vista na grelha dos meses) }
+function closePeriodGrid(focus = false) {
+  if (!periodPop) return;
+  periodPop.el.remove();
+  periodPop = null;
+  $('#mov-period-label').setAttribute('aria-expanded', 'false');
+  if (focus) $('#mov-period-label').focus();
+}
+// Por baixo do período, sempre dentro do ecrã
+function placePeriodGrid() {
+  const r = $('#mov-period-label').getBoundingClientRect(), el = periodPop.el;
+  el.style.top = `${Math.max(8, Math.min(r.bottom + 6, innerHeight - el.offsetHeight - 8))}px`;
+  el.style.left = `${Math.max(8, Math.min(r.left, innerWidth - el.offsetWidth - 8))}px`;
+}
+function drawPeriodGrid() {
+  const g = periodGrid(S.movMode, S.movAnchor, periodPop.year);
+  const cell = x => `<button type="button" class="period-opt${x.has ? '' : ' no-moves'}${x.chosen ? ' active' : ''}${x.current ? ' current' : ''}"
+    data-period-pick="${esc(x.value)}"${x.chosen ? ' aria-current="true"' : ''}${x.has ? '' : ' title="Sem movimentos"'}>${esc(x.label)}</button>`;
+  const head = S.movMode === 'month' ? `<div class="period-pop-head">
+      <button type="button" class="nav-btn" data-period-year="-1" aria-label="Ano anterior"${g.prev ? '' : ' disabled'}>‹</button>
+      <b>${g.year}</b>
+      <button type="button" class="nav-btn" data-period-year="1" aria-label="Ano seguinte"${g.next ? '' : ' disabled'}>›</button>
+    </div>` : '';
+  periodPop.el.innerHTML = `${head}<div class="period-grid">${g.items.map(cell).join('')}</div>`;
+  if (g.year) periodPop.year = g.year;
+}
+function openPeriodGrid() {
+  if (periodPop) return closePeriodGrid();   // carregar outra vez no período fecha a grelha
+  const el = document.createElement('div');
+  el.className = 'period-pop';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-label', S.movMode === 'month' ? 'Escolher o mês' : 'Escolher o ano');
+  document.body.appendChild(el);
+  periodPop = { el, year: Number(S.movAnchor.slice(0, 4)) };
+  drawPeriodGrid();
+  placePeriodGrid();
+  $('#mov-period-label').setAttribute('aria-expanded', 'true');
+  (el.querySelector('.period-opt.active') || el.querySelector('.period-opt')).focus();
+  el.addEventListener('click', e => {
+    e.stopPropagation();   // trocar de ano desenha a grelha de novo: o botão carregado já não está nela e contava como "fora"
+    const y = e.target.closest('[data-period-year]');
+    if (y) {
+      periodPop.year += Number(y.dataset.periodYear);
+      drawPeriodGrid();
+      (el.querySelector(`[data-period-year="${y.dataset.periodYear}"]:not(:disabled)`) || el.querySelector('.period-opt')).focus();
+      return;
+    }
+    const b = e.target.closest('[data-period-pick]');
+    if (!b) return;
+    S.movAnchor = b.dataset.periodPick;
+    closePeriodGrid(true);
+    renderMovements();
+  });
+  el.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); closePeriodGrid(true); } });
+}
+$('#mov-period-label').addEventListener('click', openPeriodGrid);
+document.addEventListener('click', e => { if (periodPop && !$('#mov-period-label').contains(e.target)) closePeriodGrid(); });
+addEventListener('scroll', e => { if (periodPop && !periodPop.el.contains(e.target)) placePeriodGrid(); }, true);
+addEventListener('resize', () => { if (periodPop) placePeriodGrid(); });
+
 // Filtros por conta e por categoria
 $('#mov-filter-account').addEventListener('change', e => { S.movAccount = e.target.value; renderMovements(); });
 // Pesquisa: redesenha 200 ms depois de se parar de escrever (para não redesenhar a cada tecla)
@@ -1207,6 +1320,9 @@ function renderMovements() {
   const { from, to } = periodBounds(S.movMode, S.movAnchor);
   $('#mov-period-nav').classList.toggle('hidden', S.movMode === 'all');
   $('#mov-period-label').textContent = S.movMode === 'month' ? monthLabel(S.movAnchor) : S.movAnchor.slice(0, 4);
+  $('#mov-period-label').title = S.movMode === 'month' ? 'Escolher o mês' : 'Escolher o ano';
+  $$('#mov-period-mode button').forEach(x => x.classList.toggle('active', x.dataset.mode === S.movMode));
+  saveMovView();
 
   const filters = { from, to, account: S.movAccount, catIn: S.movCatIn, catOut: S.movCatOut, text: S.movSearch };
   const txs = filterTx(filters);

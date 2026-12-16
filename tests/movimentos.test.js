@@ -377,3 +377,55 @@ test('etiqueta em lote: limpa o que se escreve, junta-a a entradas e saídas, se
     run('D.mov_filters = []; D.transactions = txs', { txs: TXS });
   }
 });
+
+test('o que fica escolhido até fechar o separador: o que não tiver o formato certo volta ao de entrar', () => {
+  vm.runInContext('var keepToday = todayISO; todayISO = () => "2026-11-22"', ctx);
+  try {
+    const base = { mode: 'month', anchor: '2026-11', account: '', catIn: [], catOut: [], search: '' };
+    assert.deepEqual(run('movView(null)'), base);
+    assert.deepEqual(run('movView("texto")'), base);
+    assert.deepEqual(run('movView(v)', { v: { mode: 'year', anchor: '2025-03', account: ACC, catIn: ['Salário'], catOut: ['Casa', 'Lazer'], search: 'renda' } }),
+      { mode: 'year', anchor: '2025-03', account: ACC, catIn: ['Salário'], catOut: ['Casa', 'Lazer'], search: 'renda' });
+    // um modo que não existe, um mês 13, uma conta que não é texto, categorias repetidas, vazias ou compridas de mais
+    assert.deepEqual(run('movView(v)', { v: { mode: 'semana', anchor: '2026-13', account: 5, catIn: 'Salário',
+      catOut: ['Casa', 'Casa', '', 7, 'x'.repeat(61)], search: 'a'.repeat(250) } }), { ...base, catOut: ['Casa'], search: 'a'.repeat(200) });
+    assert.equal(run('movView({ anchor: "26-11" }).anchor'), '2026-11');
+    assert.equal(run('movView({ catOut: v }).catOut.length', { v: Array.from({ length: 300 }, (_, i) => 'c' + i) }), 200);
+  } finally {
+    vm.runInContext('todayISO = keepToday', ctx);
+  }
+});
+
+test('a grelha do período: os 12 meses com os que têm movimentos, o escolhido e o de hoje; os anos do 1.º movimento até hoje', () => {
+  vm.runInContext('var keepToday = todayISO; todayISO = () => "2026-11-22"', ctx);
+  try {
+    run('D.transactions = txs', { txs: [...TXS, tx(90, '2024-05-10', 'out', 10, 'Casa', 'Antigo')] });
+    const g = run('periodGrid("month", "2026-10")');
+    assert.equal(g.year, 2026);
+    assert.deepEqual([g.prev, g.next], [true, false]);   // há movimentos em 2024; o ano de hoje é o último
+    assert.deepEqual(g.items.map(m => m.label), ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']);
+    assert.deepEqual(g.items.filter(m => m.has).map(m => m.value), ['2026-09', '2026-10']);
+    assert.deepEqual(g.items.filter(m => m.chosen).map(m => m.value), ['2026-10']);
+    assert.deepEqual(g.items.filter(m => m.current).map(m => m.value), ['2026-11']);
+    // outro ano (as setas da grelha), sem passar do 1.º movimento nem do ano de hoje
+    const old = run('periodGrid("month", "2026-10", 2024)');
+    assert.deepEqual([old.year, old.prev, old.next], [2024, false, true]);
+    assert.deepEqual(old.items.filter(m => m.has).map(m => m.value), ['2024-05']);
+    assert.equal(old.items.some(m => m.chosen || m.current), false);
+    assert.equal(run('periodGrid("month", "2026-10", 2019).year'), 2024);
+    assert.equal(run('periodGrid("month", "2026-10", 2031).year'), 2026);
+    // os anos: o mês escolhido fica (ao trocar de ano no "Ano" só muda o ano); 2025 sem movimentos aparece na mesma
+    assert.deepEqual(run('periodGrid("year", "2026-10").items'), [
+      { value: '2024-10', label: '2024', has: true, chosen: false, current: false },
+      { value: '2025-10', label: '2025', has: false, chosen: false, current: false },
+      { value: '2026-10', label: '2026', has: true, chosen: true, current: true },
+    ]);
+    // sem movimentos: só o ano de hoje (e o do período escolhido, se for outro)
+    run('D.transactions = []');
+    assert.deepEqual(run('periodGrid("year", "2023-02").items.map(y => y.label)'), ['2023', '2024', '2025', '2026']);
+    assert.deepEqual(run('[periodGrid("month", "2026-11").prev, periodGrid("month", "2026-11").next]'), [false, false]);
+  } finally {
+    vm.runInContext('todayISO = keepToday', ctx);
+    run('D.transactions = txs', { txs: TXS });
+  }
+});

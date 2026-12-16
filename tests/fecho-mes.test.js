@@ -127,3 +127,22 @@ test('o registo a gravar: as contas conferidas e se ficou fechado, mantendo o qu
     { kind: 'month_close', id: 'MCL_2026-10', month: '2026-10', accounts_ok: [POUP.id], closed: true });
   assert.equal(N(run('eur(monthClose().receivables.total)')), '45,00 €');
 });
+
+test('o número no Início e no ☰: os avisos por dispensar e os passos do fecho que faltam, sem os blocos escondidos', () => {
+  load();
+  const alerts = run('homeAlerts().map(a => a.id)'), c = run('monthClose()');
+  assert.ok(alerts.length >= 2 && c.show && c.steps.length > c.done);   // os dados de cima têm dos dois
+  const missing = c.steps.length - c.done;
+  assert.deepEqual(run('homeAttention()'), { alerts: alerts.length, close: missing, total: alerts.length + missing });
+  // um aviso dispensado neste aparelho deixa de contar (um id que já não existe não muda nada)
+  assert.equal(run('homeAttention(ids).total', { ids: [alerts[0], 'outro:id'] }), alerts.length - 1 + missing);
+  // escondidos no "Personalizar": o "A ver" e o fecho do mês não contam
+  run('D.layouts = [{ kind: "layout", id: "LAYOUT_home", hidden: ["alerts"] }]');
+  assert.deepEqual(run('homeAttention()'), { alerts: 0, close: missing, total: missing });
+  run('D.layouts = [{ kind: "layout", id: "LAYOUT_home", hidden: ["close"] }]');
+  assert.deepEqual(run('homeAttention()'), { alerts: alerts.length, close: 0, total: alerts.length });
+  // o mês fechado: o cartão sai da página inicial e os passos deixam de contar
+  load({ month_closes: [{ kind: 'month_close', id: 'MCL_2026-10', month: '2026-10', accounts_ok: [], closed: true }] });
+  assert.equal(run('homeAttention().close'), 0);
+  assert.deepEqual(run('D = emptyData(); homeAttention()'), { alerts: 0, close: 0, total: 0 });
+});

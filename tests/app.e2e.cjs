@@ -2,7 +2,8 @@
 // site real. Abre a app no PC (1280 px) e no telemóvel (390 px) e confere a página inicial, os separadores, a barra lateral, o
 // voltar e o F5, sair e entrar e uma conta sem admin; no PC, também os formulários dos movimentos e das contas (categoria
 // sugerida, "Mais opções", apagar e "Anular", contas fechadas), o acesso anterior, o fecho do mês, a página inicial à medida e o
-// registo rápido. Um erro de JavaScript também conta como falha.
+// registo rápido; nas duas larguras, o número de coisas por ver, a grelha do período e o que fica escolhido nos Movimentos depois
+// de um F5. Um erro de JavaScript também conta como falha.
 //
 // Uso:  node tests/app.e2e.cjs [--out <pasta das capturas>]
 // Sai com 0 se tudo passou e com 1 se alguma verificação falhou. Precisa do Node, do Python 3 (serve os ficheiros do site) e do
@@ -183,6 +184,12 @@ async function runViewport(browser, label, viewport, SITE) {
     mobile ? !(await visible(page, '#sidebar')) && await visible(page, '#menu-btn') : await visible(page, '#sidebar') && !(await visible(page, '#menu-btn')));
   const nums = await page.$$eval('#nw-total, #nw-accounts, #nw-investments, #nw-debt, #nw-properties', els => els.map(e => e.textContent));
   check(`${label}: números da página inicial`, nums.every(t => /€/.test(t)), nums.join(' | '));
+  // o número de coisas por ver: no PC ao lado do "Início", no telemóvel no ☰ (a barra está fechada); o mesmo do homeAttention
+  const att = await page.evaluate(() => ({ want: homeAttention(dismissedAlerts()).total, home: $('#home-badge').textContent,
+    menu: $('#menu-badge').textContent, menuLabel: $('#menu-btn').getAttribute('aria-label'), sideLabel: $('#side-home').getAttribute('aria-label') }));
+  check(`${label}: o número de coisas por ver ${mobile ? 'no ☰' : 'ao lado do "Início"'}`, att.want > 1 &&
+    await visible(page, mobile ? '#menu-badge' : '#home-badge') && att.home === String(att.want) && att.menu === String(att.want) &&
+    att.menuLabel.includes(`${att.want} coisas por ver`) && att.sideLabel === `Início, ${att.want} coisas por ver`, JSON.stringify(att));
   // o ícone à vista num botão da barra (o tema e o Ocultar têm um <svg> por escolha e o CSS só mostra o dela)
   const shownIcon = sel => page.$$eval(sel + ' .ico', els => els.filter(e => getComputedStyle(e).display !== 'none').map(e => e.dataset.ico).join());
   await sideClick(page, mobile, '#private-btn');
@@ -827,6 +834,134 @@ async function runNews(browser, SITE) {
 }
 const mobileSafeHome = '#sidebar .logo-btn';
 
+// ── a grelha do período, o que fica escolhido nos Movimentos e o número de coisas por ver, no PC e no telemóvel ──
+async function runPeriod(browser, label, viewport, SITE) {
+  const mobile = viewport.width <= 960;
+  const page = await browser.newPage({ viewport });
+  const { data } = await setup(page, true, label);
+  // um movimento de há 12 meses (é sempre no ano anterior): a grelha dos meses tem dois anos
+  data.transactions.push({ id: `TX_${day(12, 20)}_${hex(990)}`, kind: 'transaction', date: day(12, 20), direction: 'out', amount: 40,
+    category: 'Casa', description: 'Tinta', account_id: ORDEM, approx: false });
+  await page.goto(SITE + '/');
+  await login(page);
+  // dispensar um aviso tira 1 ao número
+  const before = Number(await page.textContent('#home-badge'));
+  await page.locator('[data-alert-dismiss]').first().click();
+  await pause(page);
+  const after = Number(await page.textContent('#home-badge'));
+  check(`${label}: dispensar um aviso tira 1 ao número`, before > 1 && after === before - 1, `${before} → ${after}`);
+
+  await page.click('.home-card[data-go="mov"]');
+  await pause(page);
+  const label0 = await page.textContent('#mov-period-label');
+  await page.click('#mov-period-label');
+  await pause(page);
+  const grid = await page.evaluate(() => {
+    const el = document.querySelector('.period-pop'), r = el?.getBoundingClientRect();
+    return el && { n: el.querySelectorAll('.period-opt').length, active: el.querySelector('.period-opt.active')?.dataset.periodPick,
+      current: el.querySelector('.period-opt.current')?.dataset.periodPick, focus: document.activeElement?.dataset.periodPick,
+      year: el.querySelector('.period-pop-head b').textContent, empty: el.querySelectorAll('.period-opt.no-moves').length,
+      inside: r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, expanded: $('#mov-period-label').getAttribute('aria-expanded'),
+      heights: [...new Set([...el.querySelectorAll('.period-opt')].map(o => Math.round(o.getBoundingClientRect().height)))] };
+  });
+  check(`${label}: o mês abre a grelha dos 12 meses, com o escolhido, o de hoje e o foco nele`, grid && grid.n === 12 &&
+    grid.active === monthsAgo(0) && grid.current === monthsAgo(0) && grid.focus === monthsAgo(0) && grid.expanded === 'true' &&
+    grid.year === monthsAgo(0).slice(0, 4) && grid.empty > 0 && grid.inside && grid.heights.length === 1 && (mobile ? grid.heights[0] === 44 : grid.heights[0] <= 44),
+    JSON.stringify(grid));
+  await shot(page, `${label}-grelha-meses`);
+  // o ano anterior e de volta (a grelha não fecha); o 1.º ano dos movimentos não tem ‹ e o de hoje não tem ›
+  const nextOff = await page.isDisabled('.period-pop [data-period-year="1"]');
+  await page.click('.period-pop [data-period-year="-1"]');
+  await pause(page, 150);
+  const prevYear = await page.textContent('.period-pop-head b'), prevOff = await page.isDisabled('.period-pop [data-period-year="-1"]');
+  const oldHas = await page.$$eval('.period-pop .period-opt:not(.no-moves)', els => els.map(e => e.dataset.periodPick));
+  // os meses do ano anterior com movimentos nos dados inventados (de janeiro a maio, também alguns dos últimos 6 meses)
+  const wantOld = [...new Set(data.transactions.map(t => t.date.slice(0, 7)).filter(m => m.startsWith(prevYear + '-')))].sort();
+  await page.click('.period-pop [data-period-year="1"]');
+  await pause(page, 150);
+  check(`${label}: as setas da grelha mudam de ano sem a fechar, só até onde há movimentos`, nextOff && prevOff &&
+    prevYear === String(Number(monthsAgo(0).slice(0, 4)) - 1) && oldHas.join() === wantOld.join() && oldHas.includes(monthsAgo(12)) &&
+    await visible(page, '.period-pop') && (await page.textContent('.period-pop-head b')) === monthsAgo(0).slice(0, 4),
+    JSON.stringify({ prevYear, nextOff, prevOff, oldHas, wantOld }));
+  // escolher o mês de há 3 meses (se for no ano anterior, vai-se primeiro para lá)
+  if (monthsAgo(3).slice(0, 4) !== monthsAgo(0).slice(0, 4)) await page.click('.period-pop [data-period-year="-1"]');
+  await page.click(`.period-pop [data-period-pick="${monthsAgo(3)}"]`);
+  await pause(page);
+  const want3 = await page.evaluate(m => monthLabel(m), monthsAgo(3));
+  check(`${label}: escolher um mês na grelha fecha-a e mostra esse mês`, !(await visible(page, '.period-pop')) &&
+    (await page.textContent('#mov-period-label')) === want3 && await page.evaluate(() => document.activeElement?.id) === 'mov-period-label' &&
+    label0 !== want3, await page.textContent('#mov-period-label'));
+  await page.click('#mov-period-label');
+  await pause(page, 150);
+  await page.keyboard.press('Escape');
+  await pause(page, 150);
+  const escOk = !(await visible(page, '.period-pop')) && await page.evaluate(() => document.activeElement?.id) === 'mov-period-label';
+  await page.click('#mov-period-label');
+  await pause(page, 150);
+  await page.mouse.click(5, viewport.height - 5);
+  await pause(page, 150);
+  check(`${label}: a grelha fecha com Esc e ao carregar fora`, escOk && !(await visible(page, '.period-pop')) &&
+    await page.getAttribute('#mov-period-label', 'aria-expanded') === 'false');
+
+  // a conta, a pesquisa e o mês escolhido ficam depois de um F5
+  await page.selectOption('#mov-filter-account', POUP);
+  await page.fill('#mov-search', 'Para a');
+  await pause(page, 500);
+  await page.reload();
+  await pause(page, 900);
+  const kept = await page.evaluate(() => ({ label: $('#mov-period-label').textContent, account: $('#mov-filter-account').value,
+    search: $('#mov-search').value, mode: $('#mov-period-mode .active').dataset.mode, rows: $$('#mov-table tbody tr').length }));
+  check(`${label}: depois do F5, o mesmo mês, a mesma conta e a mesma pesquisa`, kept.label === want3 && kept.account === POUP &&
+    kept.search === 'Para a' && kept.mode === 'month' && kept.rows === 1, JSON.stringify(kept));
+  // o "Ano" também fica; e a grelha passa a ser a dos anos
+  await page.click('#mov-period-mode [data-mode="year"]');
+  await pause(page);
+  await page.reload();
+  await pause(page, 900);
+  await page.click('#mov-period-label');
+  await pause(page, 150);
+  const years = await page.$$eval('.period-pop .period-opt', els => els.map(e => e.textContent));
+  const yearsOk = await page.evaluate(() => $('#mov-period-mode .active').dataset.mode) === 'year' && years.length >= 1 &&
+    years.every(y => /^[0-9]{4}$/.test(y)) && years.at(-1) === monthsAgo(0).slice(0, 4) && !(await visible(page, '.period-pop-head'));
+  await page.click(`.period-pop [data-period-pick^="${years[0]}-"]`);
+  await pause(page);
+  check(`${label}: o "Ano" fica depois do F5 e a grelha mostra os anos`, yearsOk &&
+    (await page.textContent('#mov-period-label')) === years[0], years.join());
+  // um valor estragado à mão no armazenamento do separador: volta ao de entrar, sem erros
+  await page.evaluate(() => sessionStorage.setItem('ledger.movView', '{"mode":"semana",'));
+  await page.reload();
+  await pause(page, 900);
+  const reset = await page.evaluate(() => ({ label: $('#mov-period-label').textContent, mode: $('#mov-period-mode .active').dataset.mode,
+    want: monthLabel(thisMonth()), account: $('#mov-filter-account').value, search: $('#mov-search').value }));
+  check(`${label}: um valor estragado volta a "Mês" (o de agora), sem filtros`, reset.label === reset.want && reset.mode === 'month' &&
+    reset.account === '' && reset.search === '', JSON.stringify(reset));
+  // sair esquece: quem entrar a seguir começa em "Mês", sem filtros
+  await page.selectOption('#mov-filter-account', ORDEM);
+  await page.fill('#mov-search', 'Café');
+  await pause(page, 500);
+  await sideClick(page, mobile, '#logout-btn');
+  const gone = await page.evaluate(() => sessionStorage.getItem('ledger.movView'));
+  await login(page);
+  await page.click('.home-card[data-go="mov"]');
+  await pause(page);
+  const fresh = await page.evaluate(() => ({ label: $('#mov-period-label').textContent, want: monthLabel(thisMonth()),
+    account: $('#mov-filter-account').value, search: $('#mov-search').value }));
+  check(`${label}: sair esquece o que estava escolhido nos Movimentos`, gone === null && fresh.label === fresh.want &&
+    fresh.account === '' && fresh.search === '', JSON.stringify({ gone, ...fresh }));
+  check(`${label}: Movimentos sem scroll horizontal`, await noHorizontalScroll(page));
+  // capturas no tema escuro: a grelha e o número de coisas por ver (no telemóvel, com a barra lateral aberta)
+  await page.evaluate(() => localStorage.setItem('ledger.theme', 'dark'));
+  await page.reload();
+  await pause(page, 900);
+  await page.click('#mov-period-label');
+  await pause(page, 150);
+  await shot(page, `${label}-grelha-escuro`);
+  await page.keyboard.press('Escape');
+  if (mobile) { await page.click('#menu-btn'); await pause(page); }
+  await shot(page, `${label}-numero-escuro`);
+  await page.close();
+}
+
 async function runNonAdmin(browser, SITE) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
   await setup(page, false, 'sem-admin');
@@ -864,6 +999,8 @@ async function waitFor(url, ms = 10000) {
     await runForms(browser, SITE);
     await runMoney(browser, SITE);
     await runNews(browser, SITE);
+    await runPeriod(browser, 'período (pc)', { width: 1280, height: 860 }, SITE);
+    await runPeriod(browser, 'período (telemóvel)', { width: 390, height: 844 }, SITE);
     await runNonAdmin(browser, SITE);
   } catch (e) {
     check('o teste chegou ao fim', false, e.message.split('\n')[0]);

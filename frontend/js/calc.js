@@ -468,6 +468,54 @@ function tagFilter(tag) {
   return { kind: 'mov_filter', id: movFilterNamed(name)?.id, name, ...movFilterFields(state) };
 }
 
+// ════════ O QUE ESTÁ ESCOLHIDO NOS MOVIMENTOS (até fechar o separador) ════════
+const MOV_MODES = ['month', 'year', 'all'];
+
+/**
+ * O período, a conta, as categorias e a pesquisa dos Movimentos guardados no separador do browser (sessionStorage, ver o app.js),
+ * já conferidos: vêm de um texto que se pode estragar ou mudar à mão, por isso o que não tiver o formato certo fica como ao
+ * entrar (Mês, o atual, sem filtros). Uma conta ou uma categoria que já não existam saem no renderMovements, como antes.
+ * { mode, anchor, account, catIn, catOut, search }
+ */
+function movView(saved) {
+  const v = saved && typeof saved === 'object' ? saved : {};
+  const cats = x => (Array.isArray(x) ? [...new Set(x.filter(c => typeof c === 'string' && c && c.length <= 60))].slice(0, 200) : []);
+  return {
+    mode: MOV_MODES.includes(v.mode) ? v.mode : 'month',
+    anchor: typeof v.anchor === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(v.anchor) ? v.anchor : thisMonth(),
+    account: typeof v.account === 'string' && v.account.length <= 100 ? v.account : '',
+    catIn: cats(v.catIn), catOut: cats(v.catOut),
+    search: typeof v.search === 'string' ? v.search.slice(0, 200) : '',
+  };
+}
+
+/**
+ * A grelha que abre ao carregar no período dos Movimentos, para saltar para um mês ou um ano sem andar com o ‹ ›.
+ * mode 'month': os 12 meses de um ano (year; por omissão o do mês escolhido), com o ano anterior e o seguinte (prev, next)
+ * enquanto houver movimentos (ou o ano de hoje) para esse lado. mode 'year': os anos, do 1.º movimento até ao último (ou até
+ * hoje). Cada um: value (o mês a pôr no período, AAAA-MM; nos anos fica o mês de agora), label, has (tem movimentos: os
+ * outros aparecem mais claros, mas escolhem-se na mesma), chosen (o escolhido) e current (o de hoje).
+ */
+function periodGrid(mode, anchor, year = Number(anchor.slice(0, 4))) {
+  const months = new Set(D.transactions.map(t => ymOf(t.date)));
+  const years = [...months].map(m => Number(m.slice(0, 4)));
+  const now = thisMonth(), nowYear = Number(now.slice(0, 4)), anchorYear = Number(anchor.slice(0, 4));
+  const min = Math.min(nowYear, anchorYear, ...years), max = Math.max(nowYear, anchorYear, ...years);
+  if (mode === 'year') {
+    const items = [];
+    for (let y = min; y <= max; y++) {
+      items.push({ value: `${y}-${anchor.slice(5)}`, label: String(y), has: years.includes(y), chosen: y === anchorYear, current: y === nowYear });
+    }
+    return { items };
+  }
+  const y = Math.min(max, Math.max(min, year));
+  const items = MONTHS_SHORT.map((label, i) => {
+    const value = `${y}-${String(i + 1).padStart(2, '0')}`;
+    return { value, label, has: months.has(value), chosen: value === anchor, current: value === now };
+  });
+  return { year: y, prev: y > min, next: y < max, items };
+}
+
 // ════════ COMPARAÇÃO NOS CARTÕES DOS MOVIMENTOS ════════
 
 // Totais de vários meses, já com a taxa de poupança (saved / in), como nos cartões
@@ -1668,6 +1716,19 @@ function homeLayout(saved = D.layouts[0]) {
 function homeLayoutItem({ blocks, cards }) {
   return { kind: 'layout', id: 'LAYOUT_home', blocks: blocks.map(x => x.id), cards: cards.map(x => x.id),
     hidden: [...blocks, ...cards].filter(x => x.hidden).map(x => x.id) };
+}
+
+/**
+ * Quantas coisas há por ver na página inicial: o número ao lado do "Início" na barra lateral e no ☰ do telemóvel. Conta o que
+ * lá se vê: os avisos do "A ver" que não foram dispensados neste aparelho (dismissed, os ids) e os passos do fecho do mês que
+ * faltam, quando o cartão dele aparece. Um bloco escondido no "Personalizar" não conta. { alerts, close, total }
+ */
+function homeAttention(dismissed = []) {
+  const off = new Set(homeLayout().blocks.filter(b => b.hidden).map(b => b.id)), gone = new Set(dismissed);
+  const alerts = off.has('alerts') ? 0 : homeAlerts().filter(a => !gone.has(a.id)).length;
+  const c = off.has('close') ? null : monthClose();
+  const close = c?.show ? c.steps.length - c.done : 0;
+  return { alerts, close, total: alerts + close };
 }
 
 // ════════ REGISTO RÁPIDO ════════

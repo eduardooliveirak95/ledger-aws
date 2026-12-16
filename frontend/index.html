@@ -92,7 +92,7 @@
 <!-- TOPO NO TELEMÓVEL (até 960 px): ☰ abre a barra lateral; ao lado, o nome do separador aberto (na página inicial, o nome
      Ledger, que leva à página inicial) e o "+ Movimento". No PC não aparece: a barra lateral está sempre à vista. -->
 <header class="mobile-bar">
-  <button class="menu-btn" id="menu-btn" aria-label="Abrir o menu" aria-controls="sidebar" aria-expanded="false"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg></button>
+  <button class="menu-btn" id="menu-btn" aria-label="Abrir o menu" aria-controls="sidebar" aria-expanded="false"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg><span class="menu-badge hidden" id="menu-badge" aria-hidden="true"></span></button>
   <button class="logo logo-btn" data-go="home" title="Página inicial">Ledger</button>
   <span class="mobile-title" id="mobile-title"></span>
   <button class="btn accent mobile-add" data-action="tx-new">+ Movimento</button>
@@ -110,7 +110,7 @@
     <div class="side-total-value" data-copy="nw-total">—</div>
   </div>
   <nav class="side-nav" aria-label="Separadores">
-    <button class="side-link" data-go="home"><svg class="ico side-ico" aria-hidden="true"><use href="#i-home"/></svg><span class="side-text">Início</span></button>
+    <button class="side-link" data-go="home" id="side-home"><svg class="ico side-ico" aria-hidden="true"><use href="#i-home"/></svg><span class="side-text">Início</span><span class="side-badge hidden" id="home-badge" aria-hidden="true"></span></button>
     <button class="side-link" data-go="mov"><svg class="ico side-ico" aria-hidden="true"><use href="#i-mov"/></svg><span class="side-text">Movimentos</span><span class="side-num" data-copy="nw-accounts"></span></button>
     <button class="side-link" data-go="inv"><svg class="ico side-ico" aria-hidden="true"><use href="#i-inv"/></svg><span class="side-text">Investimentos</span><span class="side-num" data-copy="nw-investments"></span></button>
     <button class="side-link" data-go="loan"><svg class="ico side-ico" aria-hidden="true"><use href="#i-loan"/></svg><span class="side-text">Créditos</span><span class="side-num" data-copy="nw-debt"></span></button>
@@ -281,7 +281,7 @@
     <div class="toolbar mov-top">
       <div class="period-picker" id="mov-period-nav">
         <button class="nav-btn" data-step="-1" aria-label="Anterior">‹</button>
-        <div class="period-label" id="mov-period-label">—</div>
+        <button class="period-label period-btn" id="mov-period-label" aria-haspopup="dialog" aria-expanded="false">—</button>
         <button class="nav-btn" data-step="1" aria-label="Seguinte">›</button>
       </div>
       <div class="seg" id="mov-period-mode">
