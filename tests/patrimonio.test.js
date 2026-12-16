@@ -123,6 +123,23 @@ test('o último mês dá sempre o mesmo que o património líquido da página in
     [nw.accounts, nw.investments, nw.properties, nw.debt, nw.total]);
 });
 
+test('as barras do património: o que tens e o que deves à mesma escala, a maior das duas', () => {
+  const bars = nw => run('netWorthBars(nw)', { nw });
+  // tens 250 000 e deves 125 000: a barra do que tens enche a escala e a do que deves fica a meio
+  let b = bars({ properties: 150000, accounts: 50000, investments: 50000, debt: 125000, total: 125000 });
+  assert.equal(b.have, 250000);
+  assert.deepEqual(b.grow, { prop: 0.6, acc: 0.2, inv: 0.2, haveRest: 0, debt: 0.5, oweRest: 0.5 });
+  // deves mais do que tens: a escala é a dívida
+  b = bars({ properties: 0, accounts: 1000, investments: 0, debt: 4000, total: -3000 });
+  assert.deepEqual([b.have, b.grow], [1000, { prop: 0, acc: 0.25, inv: 0, haveRest: 0.75, debt: 1, oweRest: 0 }]);
+  // uma conta a descoberto conta no que tens, mas não ocupa barra; o que tens vem ao cêntimo (0,3 − 0,1 − 0,2 dava −0,00 €)
+  b = bars({ properties: 0.3, accounts: -0.1, investments: -0.2, debt: 0, total: 0 });
+  assert.deepEqual([b.have, b.grow.prop, b.grow.acc, b.grow.inv, b.grow.oweRest], [0, 1, 0, 0, 1]);
+  // sem nada: as barras vazias
+  b = bars({ properties: 0, accounts: 0, investments: 0, debt: 0, total: 0 });
+  assert.deepEqual([b.have, Object.values(b.grow).every(v => v === 0)], [0, true]);
+});
+
 test('simulador do futuro: juros compostos todos os meses, poupança no fim de cada mês, euros de hoje e o objetivo', () => {
   const proj = p => run('futureProjection(p)', { p });
   // 12% ao ano, com juros compostos ao mês, dá mesmo 12% num ano

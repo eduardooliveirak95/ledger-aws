@@ -155,7 +155,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png
 const noHorizontalScroll = page => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 const TABS = { mov: 'Movimentos', inv: 'Investimentos', loan: 'Créditos', prop: 'Património', year: 'Resumo do ano', admin: 'Utilizadores' };
 
-// No telemóvel a barra lateral está fechada: abre-a no ☰ (e as "⚙ Definições", para os botões que estão lá dentro)
+// No telemóvel a barra lateral está fechada: abre-a no ☰ (e as "Definições", para os botões que estão lá dentro)
 async function sideClick(page, mobile, sel) {
   if (mobile) {
     if (!(await page.evaluate(() => document.body.classList.contains('menu-open')))) { await page.click('#menu-btn'); await pause(page); }
@@ -183,11 +183,20 @@ async function runViewport(browser, label, viewport, SITE) {
     mobile ? !(await visible(page, '#sidebar')) && await visible(page, '#menu-btn') : await visible(page, '#sidebar') && !(await visible(page, '#menu-btn')));
   const nums = await page.$$eval('#nw-total, #nw-accounts, #nw-investments, #nw-debt, #nw-properties', els => els.map(e => e.textContent));
   check(`${label}: números da página inicial`, nums.every(t => /€/.test(t)), nums.join(' | '));
+  // o ícone à vista num botão da barra (o tema e o Ocultar têm um <svg> por escolha e o CSS só mostra o dela)
+  const shownIcon = sel => page.$$eval(sel + ' .ico', els => els.filter(e => getComputedStyle(e).display !== 'none').map(e => e.dataset.ico).join());
   await sideClick(page, mobile, '#private-btn');
   const hidden = await page.textContent('#nw-total');
+  // no modo privado as barras do património continuam (só os valores ficam escondidos), com o ícone do olho riscado
+  const priv = await page.evaluate(() => ({ fill: document.getElementById('nw-seg-prop').offsetWidth + document.getElementById('nw-seg-debt').offsetWidth,
+    have: document.getElementById('nw-have').textContent }));
+  const privIcon = await shownIcon('#private-btn');
   await sideClick(page, mobile, '#private-btn');
+  const openIcon = await shownIcon('#private-btn');
   if (mobile) { await page.keyboard.press('Escape'); await pause(page); }
   check(`${label}: modo privado esconde e mostra os valores`, hidden === '••• €' && /\d/.test(await page.textContent('#nw-total')), hidden);
+  check(`${label}: no modo privado, as barras à vista sem os valores e o olho riscado`, priv.fill > 0 && priv.have === '••• €' &&
+    privIcon === 'hide' && openIcon === 'show', JSON.stringify({ ...priv, privIcon, openIcon }));
   // as barras "Tens" e "Deves" à mesma escala: a parte cheia de cada uma na proporção do valor (a maior enche a barra)
   const bars = await page.evaluate(() => {
     const nw = netWorth(), width = els => els.reduce((w, e) => w + e.offsetWidth, 0);
@@ -199,6 +208,21 @@ async function runViewport(browser, label, viewport, SITE) {
   check(`${label}: as barras do que tens e do que deves à mesma escala`, Math.abs(bars.have - bars.wantHave) < 0.05 &&
     Math.abs(bars.owe - bars.wantOwe) < 0.05 && bars.owe > 0, JSON.stringify(bars));
   check(`${label}: sem scroll horizontal na página inicial`, await noHorizontalScroll(page));
+  if (!mobile) {
+    // o contorno do Tab no separador aberto (aqui o Início, a seguir ao nome Ledger) é o --link: o branco não se via
+    await page.click('#sidebar .logo-btn');
+    await pause(page);
+    await page.keyboard.press('Tab');
+    const ring = await page.evaluate(() => {
+      const el = document.activeElement, probe = document.createElement('span');
+      probe.style.color = 'var(--link)';
+      document.body.append(probe);
+      const want = getComputedStyle(probe).color;
+      probe.remove();
+      return { active: el.matches('.side-link.active'), outline: getComputedStyle(el).outlineColor, want };
+    });
+    check(`${label}: o contorno do Tab vê-se no separador aberto`, ring.active && ring.outline === ring.want, JSON.stringify(ring));
+  }
   await shot(page, `${label}-inicio`);
 
   for (const [tab, name] of Object.entries(TABS)) {
@@ -522,8 +546,15 @@ async function runMoney(browser, SITE) {
   check('resumo do ano: o diagrama "Para onde foi o dinheiro"', flow.bands >= 4 && /Salário/.test(flow.text) && /Ficou nas contas/.test(flow.text),
     `${flow.bands} faixas`);
   await page.locator('#year-report svg.flow').screenshot({ path: path.join(OUT, 'dinheiro-fluxo.png') });
+  // o ícone do tema segue a escolha (meio círculo, sol, lua): o CSS mostra o do data-choice do botão
+  const themeIcon = () => page.$eval('#theme-btn', b => b.dataset.choice + ':' +
+    [...b.querySelectorAll('.ico')].filter(e => getComputedStyle(e).display !== 'none').map(e => e.dataset.ico).join());
+  const icons = [await themeIcon()];
   await sideClick(page, false, '#theme-btn');   // automático → claro → escuro
+  icons.push(await themeIcon());
   await sideClick(page, false, '#theme-btn');
+  icons.push(await themeIcon());
+  check('tema: o ícone do botão é o da escolha (automático, claro, escuro)', icons.join(' ') === 'auto:auto light:light dark:dark', icons.join(' '));
   await sideClick(page, false, '#private-btn');
   await pause(page, 400);
   check('resumo do ano: no modo privado, o diagrama sem valores', !/\d,\d\d/.test(await page.textContent('#year-report svg.flow')));
@@ -677,7 +708,7 @@ async function runNews(browser, SITE) {
   await pause(page, 500);
   await page.click('#tab-mov [data-action="close-open"]');
   await pause(page, 300);
-  check('fecho do mês: o "✓ Fecho do mês" dos Movimentos mostra o mês fechado, com o resumo', await page.locator('#modal [data-close-modal]').count() === 1 &&
+  check('fecho do mês: o "Fecho do mês" dos Movimentos mostra o mês fechado, com o resumo', await page.locator('#modal [data-close-modal]').count() === 1 &&
     /Mês fechado ✓/.test(await page.textContent('#modal-body')) && /Onde gastaste mais: Supermercado/.test(await page.textContent('#modal .close-summary')));
   await shot(page, 'fecho-do-mes-janela');
   await page.click('#modal [data-action="close-reopen"]');
@@ -714,7 +745,9 @@ async function runNews(browser, SITE) {
   await page.locator('#modal .layout-row', { hasText: 'Metas de poupança' }).locator('input').uncheck();
   for (let i = 0; i < 3; i++) await page.locator('#modal .layout-row', { hasText: 'Evolução do património' }).locator('[data-lay-move="-1"]').click();
   for (let i = 0; i < 2; i++) await page.locator('#modal .layout-row', { hasText: 'Créditos' }).locator('[data-lay-move="-1"]').click();
-  await page.locator('#modal .layout-row', { hasText: 'Resumo do ano' }).locator('[data-lay-move="-1"]').click();
+  // o Resumo do ano está sozinho no grupo dele (por baixo das linhas): as setas não mudam nada, por isso ficam desligadas
+  const yearArrows = await page.locator('#modal .layout-row', { hasText: 'Resumo do ano' }).locator('[data-lay-move]').evaluateAll(els => els.map(e => e.disabled));
+  check('página inicial: o Resumo do ano sem ↑ ↓ (é o único do grupo dele)', yearArrows.join() === 'true,true', yearArrows.join());
   await shot(page, 'pagina-inicial-personalizar');
   await page.click('#modal-footer button.primary');
   await pause(page, 500);
@@ -723,7 +756,7 @@ async function runNews(browser, SITE) {
     cards: [...document.querySelectorAll('.home-grid [data-home-card]')].map(e => e.dataset.homeCard),
     goalsOff: document.querySelector('[data-home-block="goals"]').classList.contains('layout-off') }));
   check('página inicial: grava a ordem e os escondidos', lay.kind === 'layout' && lay.id === 'LAYOUT_home' &&
-    JSON.stringify(lay.blocks) === '["alerts","chart","close","cards","goals"]' && JSON.stringify(lay.cards) === '["loan","mov","inv","year","prop"]' &&
+    JSON.stringify(lay.blocks) === '["alerts","chart","close","cards","goals"]' && JSON.stringify(lay.cards) === '["loan","mov","inv","prop","year"]' &&
     JSON.stringify(lay.hidden) === '["goals"]', JSON.stringify(lay));
   check('página inicial: mostra-a pela ordem nova, sem as metas', order.goalsOff && !(await visible(page, '#goals')) &&
     order.blocks.join() === 'alerts,chart,close,cards,goals' && order.cards.join() === 'loan,mov,inv,prop,year', JSON.stringify(order));
@@ -773,6 +806,23 @@ async function runNews(browser, SITE) {
   const small = await phone.$$eval('.mobile-bar button, #mov-actions button, .mov-top .seg button, .mov-top .nav-btn', els =>
     els.filter(e => e.offsetParent && e.getBoundingClientRect().height < 44).map(e => e.textContent.trim() || e.className));
   check('telemóvel: os botões do topo e da barra dos Movimentos com 44 px ou mais', small.length === 0, small.join(' | '));
+  // valores compridos: na faixa dos indicadores, o comprido cabe e os 4 ficam do mesmo tamanho (o fitValues põe na faixa o
+  // --chars do mais comprido); a 320 px, um património de milhões cabe na barra lateral aberta
+  await phone.evaluate(() => { document.getElementById('mov-in').textContent = '+12 345 678,90 €'; });
+  await pause(phone, 100);
+  // (o tamanho vem da largura de cada indicador: a divisória de 1 px da 2.ª coluna dá uma décima de píxel de diferença)
+  const fit = await phone.$$eval('#tab-mov .stats .stat-value', els => els.map(e => ({ size: parseFloat(getComputedStyle(e).fontSize), over: e.scrollWidth > e.clientWidth })));
+  const sizes = fit.map(f => f.size);
+  check('telemóvel: um valor comprido cabe no indicador e os 4 ficam do mesmo tamanho', fit.length === 4 && fit.every(f => !f.over) &&
+    Math.max(...sizes) - Math.min(...sizes) < 0.5 && Math.max(...sizes) < 26, JSON.stringify(fit));
+  await phone.setViewportSize({ width: 320, height: 700 });
+  await phone.click('#menu-btn');
+  await pause(phone);
+  await phone.evaluate(() => { document.querySelector('#sidebar .side-total-value').textContent = '−12 345 678,90 €'; });
+  await pause(phone, 100);
+  const side = await phone.locator('#sidebar .side-total-value').evaluate(e => ({ over: e.scrollWidth > e.clientWidth, size: getComputedStyle(e).fontSize }));
+  check('telemóvel: a 320 px, um património de milhões cabe na barra lateral', !side.over && parseFloat(side.size) < 28, JSON.stringify(side));
+  await phone.keyboard.press('Escape');
   await phone.close();
 }
 const mobileSafeHome = '#sidebar .logo-btn';

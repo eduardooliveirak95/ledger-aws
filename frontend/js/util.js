@@ -50,7 +50,7 @@ function eurShort(n) { return privateMode ? HIDDEN_EUR : EUR0.format(n || 0); }
 function eurSigned(n) { return (n > 0 ? '+' : n < 0 ? '−' : '') + (privateMode ? HIDDEN_EUR : EUR.format(Math.abs(n || 0))); }
 function eurSignedShort(n) { return (n > 0 ? '+' : n < 0 ? '−' : '') + (privateMode ? HIDDEN_EUR : EUR0.format(Math.abs(n || 0))); }
 
-// Modo privado (botão 👁 na barra lateral): os valores em euros aparecem como "••• €", para se poder abrir a app em público.
+// Modo privado (botão "Ocultar" na barra lateral): os valores em euros aparecem como "••• €", para se poder abrir a app em público.
 // Fica guardado só neste aparelho (localStorage "ledger.private"), como o tema. Os campos dos formulários e os CSV
 // exportados continuam com os valores verdadeiros (não usam estas funções); as percentagens também se veem.
 const PRIVATE_KEY = 'ledger.private';

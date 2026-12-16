@@ -328,9 +328,6 @@ test('filtros guardados: os campos a gravar, aplicar (sem a conta apagada), qual
     // sem nada escolhido não há nada para guardar nem filtro aplicado
     const none = { account: '', catIn: [], catOut: [], search: '  ' };
     assert.deepEqual([run('movFilterEmpty(s)', { s: none }), run('movFilterEmpty(s)', { s: now }), run('currentMovFilter(s)', { s: none })], [true, false, null]);
-    // o número do botão "Filtros (N)" no telemóvel: a conta, as entradas, as saídas e a pesquisa contam um cada
-    assert.deepEqual([run('movFilterCount(s)', { s: none }), run('movFilterCount(s)', { s: now }),
-      run('movFilterCount(s)', { s: { ...none, catIn: ['Salário', 'Vendas'] } })], [0, 3, 1]);
     // o mesmo nome, sem ligar a maiúsculas nem acentos, para gravar por cima
     assert.deepEqual([run('movFilterNamed("restauracao")?.id'), run('movFilterNamed("outro")')], ['MFL_000000000001', null]);
   } finally {

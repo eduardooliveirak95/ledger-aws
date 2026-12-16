@@ -1,4 +1,4 @@
-// Teste de ida e volta do backup: exportar os 5 CSV ("⬇ Backup") e importá-los numa conta vazia tem de dar
+// Teste de ida e volta do backup: exportar os 5 CSV (o botão "Backup") e importá-los numa conta vazia tem de dar
 // exatamente os mesmos dados. Com dados inventados; corre no Node, sem browser (os ficheiros do site são
 // carregados num contexto isolado e a gravação na API é simulada, com ids como os do backend).
 //

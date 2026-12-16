@@ -19,7 +19,7 @@ App de finanças pessoais: as contas, os investimentos, os créditos e os imóve
 - **Registar depressa:** na caixa "Registo rápido" dos Movimentos escreves, por exemplo, "almoço 12,5 #trabalho" e carregas em Enter. Se apagares algo por engano, o "Anular" põe tudo como estava.
 - **Importar:** em cada separador, o Importar lê extratos do banco em CSV, exportações de uma corretora e os modelos da própria app. Importar o mesmo ficheiro duas vezes não duplica nada. Para recuperar um backup, importa os ficheiros um a um, com o dos créditos antes do do património.
 - **Backup:** o botão Backup descarrega todos os teus dados em CSV. Com o "Backup diário" ligado, recebes-os no teu email todos os dias à meia-noite (se a app disser que o email não está confirmado, carrega no link que a Amazon Web Services te mandou). As metas e as reservas, os orçamentos, os alvos, os filtros, a página inicial e o fecho dos meses não entram no backup.
-- **Privacidade:** o botão 👁 esconde os valores em euros (liga-se sozinho ao fim de 10 minutos parado). O tema pode ser automático, claro ou escuro.
+- **Privacidade:** o botão "Ocultar", na barra lateral, esconde os valores em euros (liga-se sozinho ao fim de 10 minutos parado). O tema pode ser automático, claro ou escuro.
 - **No telemóvel:** no menu do browser, "Adicionar ao ecrã principal" põe o Ledger com ícone próprio.
 - **Administradores:** têm o separador Utilizadores, para criar contas (com convite por email), desativar, apagar e repor passwords, e ver os logins. Pela app, não veem os dados financeiros de ninguém.
 

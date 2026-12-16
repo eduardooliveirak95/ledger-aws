@@ -445,11 +445,6 @@ function movFilterState(f) {
 function movFilterEmpty({ account = '', catIn = [], catOut = [], search = '' }) {
   return !account && !catIn.length && !catOut.length && !String(search).trim();
 }
-/** Quantos filtros estão a filtrar (a conta, as entradas, as saídas e a pesquisa contam um cada): o número do botão
- *  "Filtros (N)" dos Movimentos no telemóvel. */
-function movFilterCount({ account = '', catIn = [], catOut = [], search = '' }) {
-  return [account, catIn.length, catOut.length, String(search).trim()].filter(Boolean).length;
-}
 /** O filtro guardado igual aos filtros de agora (as categorias por qualquer ordem, a pesquisa sem espaços nas pontas), ou
  *  null: o que a app mostra como escolhido. Com dois iguais, o primeiro por nome. */
 function currentMovFilter(state) {
@@ -1224,6 +1219,23 @@ function netWorth() {
   const debt = round2(D.loans.reduce((s, l) => s + loanCurrent(l), 0));
   return { accounts, investments, properties, debt, total: round2(accounts + investments + properties - debt) };
 }
+/**
+ * As barras do painel do património líquido (página inicial): "Tens" (imóveis, contas e investimentos) e "Deves" (os
+ * créditos), à mesma escala (a maior das duas). have = o que tens (have − debt = total), arredondado ao cêntimo; grow = a parte
+ * de cada pedaço na escala, de 0 a 1 (o flex-grow no app.js): prop, acc e inv (um valor negativo, como uma conta a descoberto,
+ * conta no have mas não ocupa barra), debt, e haveRest e oweRest (o vazio de cada barra até à escala). Sem nada, tudo a 0.
+ */
+function netWorthBars(nw) {
+  const parts = { prop: nw.properties, acc: nw.accounts, inv: nw.investments };
+  const shown = Object.values(parts).reduce((sum, v) => sum + Math.max(v, 0), 0);
+  const scale = Math.max(shown, nw.debt, 0);
+  const share = v => (scale > 0 ? Math.max(v, 0) / scale : 0);
+  return {
+    have: round2(parts.prop + parts.acc + parts.inv),
+    grow: { prop: share(parts.prop), acc: share(parts.acc), inv: share(parts.inv), haveRest: share(scale - shown),
+      debt: share(nw.debt), oweRest: share(scale - nw.debt) },
+  };
+}
 
 // ════════ SIMULADOR DO FUTURO ════════
 
@@ -1558,7 +1570,7 @@ function closeMonth() { return addMonths(thisMonth(), -1); }
 
 /**
  * O fecho de um mês (por omissão o que acabou): o que falta para o dar por fechado e o resumo dele. É o cartão "Fecho do mês" da
- * página inicial e a janela do "✓ Fecho do mês" no menu "Mais" dos Movimentos. Os passos (só os que se aplicam; done = já está):
+ * página inicial e a janela do "Fecho do mês" nas ações dos Movimentos. Os passos (só os que se aplicam; done = já está):
  *   - accounts: as contas abertas que já existiam no fim do mês, cada uma com a data do último movimento até lá (last, para se
  *     ver se falta importar o extrato) e se já foi dada por conferida (ok: extrato importado e saldo batido com o banco; marca-se
  *     à mão e fica no registo MCL_<mês>, igual em todos os aparelhos)
@@ -1620,7 +1632,8 @@ function monthCloseItem(month, { accountsOk, closed } = {}) {
 
 // ════════ PÁGINA INICIAL À MEDIDA ════════
 // Os blocos da página inicial (por baixo do património líquido, que fica sempre no topo) e os cartões dos separadores, pela
-// ordem de origem. O cartão Utilizadores (só para administradores) fica sempre no fim e não entra na lista.
+// ordem de origem. O cartão Utilizadores (só para administradores) fica sempre no fim e não entra na lista. below: o cartão fica
+// por baixo das linhas dos separadores (no .home-links do index.html); a ordem escolhida só vale dentro de cada grupo.
 const HOME_BLOCKS = [
   { id: 'alerts', label: 'A ver (avisos)' },
   { id: 'close', label: 'Fecho do mês' },
@@ -1633,7 +1646,7 @@ const HOME_CARDS = [
   { id: 'inv', label: 'Investimentos' },
   { id: 'loan', label: 'Créditos' },
   { id: 'prop', label: 'Património' },
-  { id: 'year', label: 'Resumo do ano' },
+  { id: 'year', label: 'Resumo do ano', below: true },
 ];
 /**
  * A página inicial à medida (o registo LAYOUT_home, gravado na janela "Personalizar"): os blocos e os cartões pela ordem

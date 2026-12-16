@@ -173,9 +173,10 @@ body { padding-left: var(--side-w); }
 .sidebar :focus-visible { outline: 2px solid var(--side-strong); outline-offset: -2px; }
 
 /* Património líquido (só no telemóvel) */
-.side-total { padding: 0 12px 18px; }
+.side-total { padding: 0 12px 18px; container-type: inline-size; }
 .side-total-label { font-size: 12px; font-weight: 600; color: var(--side-muted); }
-.side-total-value { font-size: 28px; font-weight: 750; font-stretch: 120%; letter-spacing: -.02em; margin-top: 2px; color: var(--side-strong); }
+/* como o da página inicial, a letra só diminui se o valor não couber (milhões a 320 px), com o --chars do fitValues */
+.side-total-value { font-size: min(28px, 140cqi / var(--chars, 12)); font-weight: 750; font-stretch: 120%; letter-spacing: -.02em; margin-top: 2px; color: var(--side-strong); }
 
 /* Separadores: o atual fica destacado (ver showTab no app.js) */
 .side-nav { display: flex; flex-direction: column; gap: 2px; }
@@ -186,6 +187,8 @@ body { padding-left: var(--side-w); }
 }
 .side-link:hover, .side-settings-btn:hover { background: var(--side-hover); }
 .side-link.active { background: var(--side-active); color: var(--text); font-weight: 650; }
+/* o contorno do Tab no separador aberto: o branco da barra não se via na cor da página */
+.side-link.active:focus-visible { outline-color: var(--link); }
 .side-text { flex: 1 1 auto; min-width: 0; }
 /* Número principal de cada separador, por baixo do nome (só no telemóvel) */
 .side-num { font-size: 12px; color: var(--side-muted); }
@@ -285,6 +288,7 @@ body { padding-left: var(--side-w); }
   /* o separador aberto: aqui a barra fica por cima da página, por isso só um fundo mais claro; o número por baixo do nome */
   .side-link, .side-settings-btn { min-height: 44px; border-radius: 12px; }
   .side-link.active { background: var(--side-line); color: var(--side-strong); }
+  .side-link.active:focus-visible { outline-color: var(--side-strong); }
   .side-link { display: grid; grid-template-columns: 18px 1fr; column-gap: 14px; row-gap: 1px; }
   .side-link:has(.side-num:not(:empty)) .side-ico { grid-row: span 2; }
   .side-num { display: block; }
@@ -652,7 +656,7 @@ table.budget-edit td.budget-cap { width: 240px; }
 .alert-actions { flex: none; display: flex; align-items: center; gap: 4px; }
 /* Previsão para o fim do mês (Movimentos): uma linha por parcela, o valor à direita */
 .forecast-total { font-size: 20px; }
-/* Calendário do mês (▦ Calendário nos Movimentos): grelha de segunda a domingo; no telemóvel passa a lista (ver o fim) */
+/* Calendário do mês ("Calendário" nas ações dos Movimentos): grelha de segunda a domingo; no telemóvel passa a lista (ver o fim) */
 .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
 .cal-head { font-size: var(--label-size); font-weight: 700; letter-spacing: var(--caps-spacing); text-transform: var(--caps);
   color: var(--muted); text-align: center; padding: 2px 0; }

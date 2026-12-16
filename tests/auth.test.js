@@ -97,7 +97,7 @@ test('se a API recusar o token duas vezes, a sessão termina', async () => {
   assert.equal(calls.api, 2);
 });
 
-// Mudar a password (botão 🔑 Password): sem access token válido, renova primeiro
+// Mudar a password (botão "Password"): sem access token válido, renova primeiro
 const changePassword = ctx => vm.runInContext('changePassword("Antiga123456", "Nova1234567")', ctx);
 
 test('mudar a password: uma falha passageira na renovação não diz que a sessão expirou', async () => {

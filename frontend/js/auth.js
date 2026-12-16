@@ -154,7 +154,7 @@ async function freshAccessToken() {
   return t;
 }
 
-// Muda a password do utilizador com sessão aberta (botão 🔑 Password). Só o próprio o pode fazer:
+// Muda a password do utilizador com sessão aberta (botão "Password"). Só o próprio o pode fazer:
 // o Cognito exige a password atual e o access token desta sessão.
 async function changePassword(oldPassword, newPassword) {
   await cognito('ChangePassword', { AccessToken: await freshAccessToken(), PreviousPassword: oldPassword, ProposedPassword: newPassword });

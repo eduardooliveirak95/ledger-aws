@@ -26,6 +26,8 @@ test('sem nada gravado, a ordem de origem e tudo à vista', () => {
   assert.deepEqual(ids(lay.blocks), ['alerts', 'close', 'cards', 'goals', 'chart']);
   assert.deepEqual(ids(lay.cards), ['mov', 'inv', 'loan', 'prop', 'year']);
   assert.equal(lay.blocks[3].label, 'Metas de poupança');
+  // só o Resumo do ano fica por baixo das linhas dos separadores (a janela "Personalizar" só o muda dentro desse grupo)
+  assert.deepEqual(lay.cards.filter(c => c.below).map(c => c.id), ['year']);
 });
 
 test('a ordem gravada e os escondidos, de blocos e de cartões', () => {

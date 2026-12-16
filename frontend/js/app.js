@@ -121,7 +121,7 @@ $('#newpw-form').addEventListener('submit', async e => {
   }
 });
 
-// ── mudar a password (botão 🔑 na barra lateral; só para a própria conta) ──
+// ── mudar a password (botão "Password" na barra lateral; só para a própria conta) ──
 function passwordForm() {
   formModal({
     title: 'Mudar password',
@@ -355,19 +355,20 @@ $('#settings-btn').addEventListener('click', () => {
 $('#export-all-btn').addEventListener('click', closeSidebar);
 $('#password-btn').addEventListener('click', closeSidebar);
 
-// Valores em destaque (indicadores e património líquido): o CSS diminui a letra quando o valor não cabe na largura dele sem
-// partir a linha, e para isso precisa de saber quantos carateres tem (--chars). Numa faixa de indicadores conta o valor mais
-// comprido (posto na faixa, que o passa aos indicadores), para ficarem todos do mesmo tamanho. Vê sempre que o conteúdo da
-// página muda, para valer em todos os separadores sem mexer em cada um.
+// Valores em destaque (indicadores e património líquido, também o da barra lateral no telemóvel): o CSS diminui a letra
+// quando o valor não cabe na largura dele sem partir a linha, e para isso precisa de saber quantos carateres tem (--chars).
+// Numa faixa de indicadores conta o valor mais comprido (posto na faixa, que o passa aos indicadores), para ficarem todos do
+// mesmo tamanho. Vê sempre que o conteúdo da página ou da barra lateral muda, para valer em todo o lado sem mexer em cada sítio.
 function fitValues() {
   const longest = new Map();
-  for (const el of $$('.stat-value, .home-total-value')) {
+  for (const el of $$('.stat-value, .home-total-value, .side-total-value')) {
     const box = el.closest('.stats') || el;
     longest.set(box, Math.max(longest.get(box) || 1, el.textContent.trim().length));
   }
   longest.forEach((n, box) => box.style.setProperty('--chars', n));
 }
-new MutationObserver(fitValues).observe($('.main'), { subtree: true, childList: true, characterData: true });
+const valuesWatch = new MutationObserver(fitValues);
+for (const el of [$('.main'), $('#sidebar')]) valuesWatch.observe(el, { subtree: true, childList: true, characterData: true });
 
 // Redesenha os números da página inicial e o separador visível (os outros são desenhados quando se abrem)
 function renderAll() {
@@ -418,28 +419,22 @@ function renderNetWorth() {
   renderClose();   // o cartão do fecho do mês (na página inicial) e a janela dele, se estiver aberta
 }
 
-// As barras do painel do património: "Tens" (imóveis, contas e investimentos) e "Deves" (créditos), à mesma escala (a maior
-// das duas). Tens − Deves = património líquido. Contas com saldo negativo contam no "Tens" e aparecem com "−" na legenda, mas
-// não ocupam barra; sem nada, as barras ficam vazias. Cada parte cresce na proporção do valor (flex-grow) e o .nw-rest fica
-// com o que falta até à escala. No modo privado as barras continuam (como as percentagens): só os valores ficam escondidos.
+// As barras do painel do património: "Tens" (imóveis, contas e investimentos) e "Deves" (créditos), à mesma escala (as
+// contas em netWorthBars, no calc.js). Cada parte cresce na proporção do valor (flex-grow) e o .nw-rest fica com o que falta
+// até à escala; uma parte sem nada esconde-se. Contas com saldo negativo aparecem com "−" na legenda. No modo privado as
+// barras continuam (como as percentagens): só os valores ficam escondidos.
+const NW_BAR_SEGS = { prop: 'nw-seg-prop', acc: 'nw-seg-acc', inv: 'nw-seg-inv', haveRest: 'nw-have-rest', debt: 'nw-seg-debt',
+  oweRest: 'nw-owe-rest' };
 function renderNetWorthBars(nw) {
-  const parts = { prop: nw.properties, acc: nw.accounts, inv: nw.investments };
-  const have = parts.prop + parts.acc + parts.inv;
-  const shown = Object.values(parts).reduce((sum, v) => sum + Math.max(v, 0), 0);
-  const scale = Math.max(shown, nw.debt, 0);
-  const grow = (id, v) => {
-    const f = scale > 0 ? Math.max(v, 0) / scale : 0;
-    $('#' + id).style.flexGrow = f;
-    $('#' + id).classList.toggle('hidden', f <= 0);
-  };
-  for (const [k, v] of Object.entries(parts)) {
-    grow('nw-seg-' + k, v);
+  const { have, grow } = netWorthBars(nw);
+  for (const [k, id] of Object.entries(NW_BAR_SEGS)) {
+    $('#' + id).style.flexGrow = grow[k];
+    $('#' + id).classList.toggle('hidden', grow[k] <= 0);
+  }
+  for (const [k, v] of [['prop', nw.properties], ['acc', nw.accounts], ['inv', nw.investments]]) {
     $('#nw-leg-' + k).textContent = eur(v);
     $('#nw-leg-' + k).classList.toggle('neg', v < 0);
   }
-  grow('nw-have-rest', scale - shown);
-  grow('nw-seg-debt', nw.debt);
-  grow('nw-owe-rest', scale - nw.debt);
   $('#nw-have').textContent = eur(have);
   $('#nw-have').classList.toggle('neg', have < 0);
   $('#nw-owe').textContent = eur(nw.debt);
@@ -746,19 +741,25 @@ function applyHomeLayout() {
 // A janela "Personalizar a página inicial": uma caixa para mostrar ou esconder cada bloco e cada cartão e ↑ ↓ para os mudar de
 // sítio. Grava o registo LAYOUT_home (igual em todos os aparelhos); "Repor" apaga-o e volta à ordem de origem.
 function homeLayoutModal() {
-  const lay = homeLayout(), lists = { blocks: lay.blocks, cards: lay.cards };
+  const lay = homeLayout();
+  // Os cartões em dois grupos, como na página (applyHomeLayout): as linhas dos separadores e, por baixo, os que têm below (o
+  // Resumo do ano). As ↑ ↓ só mudam um cartão de sítio dentro do grupo dele: entre grupos não mudava nada à vista.
+  const lists = { blocks: lay.blocks, cards: [...lay.cards.filter(c => !c.below), ...lay.cards.filter(c => c.below)] };
+  const sameGroup = (list, i, j) => j >= 0 && j < list.length && !list[i].below === !list[j].below;
   const body = document.createElement('div');
   body.style.cssText = 'display:flex;flex-direction:column;gap:14px';
-  const group = (key, title) => `<div class="layout-group"><div class="layout-title">${title}</div>${lists[key].map((x, i) => `
+  const row = (key, x, i) => `
     <div class="layout-row">
       <label class="layout-show"><input type="checkbox" data-lay-show="${key}" data-lay-i="${i}"${x.hidden ? '' : ' checked'}> ${esc(x.label)}</label>
-      <button class="icon-btn" type="button" data-lay-key="${key}" data-lay-i="${i}" data-lay-move="-1" aria-label="Subir: ${esc(x.label)}"${i === 0 ? ' disabled' : ''}>↑</button>
-      <button class="icon-btn" type="button" data-lay-key="${key}" data-lay-i="${i}" data-lay-move="1" aria-label="Descer: ${esc(x.label)}"${i === lists[key].length - 1 ? ' disabled' : ''}>↓</button>
-    </div>`).join('')}</div>`;
+      <button class="icon-btn" type="button" data-lay-key="${key}" data-lay-i="${i}" data-lay-move="-1" aria-label="Subir: ${esc(x.label)}"${sameGroup(lists[key], i, i - 1) ? '' : ' disabled'}>↑</button>
+      <button class="icon-btn" type="button" data-lay-key="${key}" data-lay-i="${i}" data-lay-move="1" aria-label="Descer: ${esc(x.label)}"${sameGroup(lists[key], i, i + 1) ? '' : ' disabled'}>↓</button>
+    </div>`;
+  const group = (key, title, keep = () => true) => `<div class="layout-group"><div class="layout-title">${title}</div>${
+    lists[key].map((x, i) => (keep(x) ? row(key, x, i) : '')).join('')}</div>`;
   const draw = () => {
     body.innerHTML = `<div class="modal-hint">Escolhe o que aparece na página inicial e por que ordem (↑ ↓). O património líquido fica sempre
       no topo e o Resumo do ano e o separador Utilizadores, se o tiveres, por baixo dos outros cartões. Fica guardado na tua conta, igual em todos os aparelhos.</div>
-      ${group('blocks', 'Blocos')}${group('cards', 'Cartões dos separadores')}`;
+      ${group('blocks', 'Blocos')}${group('cards', 'Cartões dos separadores', x => !x.below)}${group('cards', 'Por baixo dos cartões', x => x.below)}`;
   };
   body.addEventListener('change', e => {
     const box = e.target.closest('[data-lay-show]');
@@ -768,7 +769,7 @@ function homeLayoutModal() {
     const b = e.target.closest('[data-lay-move]');
     if (!b) return;
     const { layKey: key, layMove: move } = b.dataset, list = lists[key], i = Number(b.dataset.layI), j = i + Number(move);
-    if (j < 0 || j >= list.length) return;
+    if (!sameGroup(list, i, j)) return;
     [list[i], list[j]] = [list[j], list[i]];
     draw();
     // o foco segue o que se mudou de sítio, para se poder carregar outra vez (também só com o teclado)
@@ -819,7 +820,7 @@ function closeHtml(c, summaryOpen = false) {
     s.unusual.length && `Fora do normal: ${s.unusual.map(x => `${esc(x.category)} <b>${eur(x.spent)}</b>`).join(' · ')}.`,
     s.over.length && `Orçamentos passados: ${s.over.map(b => `${esc(b.category)} <b>${eur(-b.left)}</b> acima`).join(' · ')}.`,
   ].filter(Boolean);
-  return `${step('accounts', accounts, '<button class="btn" data-action="import" data-format="mov">⬆ Importar</button>')}
+  return `${step('accounts', accounts, '<button class="btn" data-action="import" data-format="mov"><svg class="ico" aria-hidden="true"><use href="#i-upload"/></svg>Importar</button>')}
     ${step('investments', c.investments.length ? `Sem o valor de ${name}: ${c.investments.map(lastOf).join(', ')}.` : `Todos têm o valor de ${name}.`,
       '<button class="btn" data-action="inv-month">Atualizar mês</button>')}
     ${step('loans', c.loans.length ? `Sem o saldo de ${name}: ${c.loans.map(lastOf).join(', ')}.` : `Todos têm o saldo de ${name}.`,
@@ -861,7 +862,7 @@ function renderClose() {
   const box = $('#modal.open [data-close-modal]');
   if (box) box.innerHTML = closeHtml(monthClose(box.dataset.closeModal), !!$('details[open]', box));
 }
-// A janela "✓ Fecho do mês" (Movimentos): o mês escolhido, se for um mês que já acabou, ou o anterior ao atual
+// A janela "Fecho do mês" (nas ações dos Movimentos): o mês escolhido, se for um mês que já acabou, ou o anterior ao atual
 function closeModal(month = S.movMode === 'month' && S.movAnchor < thisMonth() ? S.movAnchor : closeMonth()) {
   const body = document.createElement('div');
   body.dataset.closeModal = month;
@@ -2012,7 +2013,7 @@ function recurringModal() {
           <td class="num">${eurShort(x.amount * 12)}</td>
         </tr>`).join('')}</tbody></table></div>`
       : `<div class="empty">Ainda não há despesas que se repitam todos os meses.<br>
-          São precisos movimentos de pelo menos 3 meses (podes importar os extratos com "⬆ Importar").</div>`}`;
+          São precisos movimentos de pelo menos 3 meses (podes importar os extratos com o "Importar" dos Movimentos).</div>`}`;
   body.addEventListener('click', e => {
     const b = e.target.closest('[data-recurring]');
     if (b) showMovementsMatching(b.dataset.recurring);
