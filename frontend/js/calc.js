@@ -493,11 +493,11 @@ function movView(saved) {
  * A grelha que abre ao carregar no período dos Movimentos, para saltar para um mês ou um ano sem andar com o ‹ ›.
  * mode 'month': os 12 meses de um ano (year; por omissão o do mês escolhido), com o ano anterior e o seguinte (prev, next)
  * enquanto houver movimentos (ou o ano de hoje) para esse lado. mode 'year': os anos, do 1.º movimento até ao último (ou até
- * hoje). Cada um: value (o mês a pôr no período, AAAA-MM; nos anos fica o mês de agora), label, has (tem movimentos: os
- * outros aparecem mais claros, mas escolhem-se na mesma), chosen (o escolhido) e current (o de hoje).
+ * hoje). Cada um: value (o mês a pôr no período, AAAA-MM; nos anos fica o mês do escolhido), label, has (tem movimentos: os
+ * outros aparecem mais claros, mas escolhem-se na mesma), chosen (o escolhido) e current (o de hoje). months: os meses com
+ * movimentos (por omissão, os dos Movimentos; nos Investimentos, investmentMonths).
  */
-function periodGrid(mode, anchor, year = Number(anchor.slice(0, 4))) {
-  const months = new Set(D.transactions.map(t => ymOf(t.date)));
+function periodGrid(mode, anchor, year = Number(anchor.slice(0, 4)), months = new Set(D.transactions.map(t => ymOf(t.date)))) {
   const years = [...months].map(m => Number(m.slice(0, 4)));
   const now = thisMonth(), nowYear = Number(now.slice(0, 4)), anchorYear = Number(anchor.slice(0, 4));
   const min = Math.min(nowYear, anchorYear, ...years), max = Math.max(nowYear, anchorYear, ...years);
@@ -883,20 +883,29 @@ function investmentSummary(id) {
  * com ganho não deixa o resto com custo a menos. Os movimentos depois do mês atual ainda não contam (como no valor). É uma
  * estimativa, ao mês.
  */
-function averageCost(id) {
+function averageCost(id) { return costTrail(id).cost; }
+
+/**
+ * O custo médio passo a passo (averageCost): cost, o custo do que ainda se tem, e sales, cada resgate com a parte do custo que
+ * saiu com ele ({ date, amount, cost }; o ganho dessa venda é amount − cost, ver investmentPeriod).
+ */
+function costTrail(id) {
   const s = investmentSeries(id), valAt = Object.fromEntries(s.months.map((m, i) => [m, s.value[i]]));
   const last = s.months[s.months.length - 1] || '';
   const moves = D.inv_moves.filter(x => x.investment_id === id && ymOf(x.date) <= last).sort((a, b) => a.date.localeCompare(b.date));
   let cost = 0;
+  const sales = [];
   moves.forEach((x, i) => {
     if (x.move === 'contribution') { cost += x.amount; return; }
     const m = ymOf(x.date);
     const after = moves.slice(i + 1).filter(y => ymOf(y.date) === m)
       .reduce((sum, y) => sum + (y.move === 'contribution' ? -y.amount : y.amount), 0);
     const before = (valAt[m] || 0) + x.amount + after;
-    cost -= before > 0 ? cost * Math.min(1, x.amount / before) : cost;
+    const part = before > 0 ? cost * Math.min(1, x.amount / before) : cost;
+    sales.push({ date: x.date, amount: x.amount, cost: part });
+    cost -= part;
   });
-  return round2(Math.max(0, cost));
+  return { cost: round2(Math.max(0, cost)), sales };
 }
 
 /**
@@ -1005,6 +1014,39 @@ function netContributions(months, filterId = '') {
     if (i !== undefined) out[i] += x.move === 'contribution' ? x.amount : -x.amount;
   }
   return out.map(round2);
+}
+
+// Os meses com aportes, resgates ou valores registados, em todos os investimentos, até ao mês de hoje (na grelha dos anos dos
+// Investimentos, os anos sem nenhum ficam mais claros). Os de depois ainda não contam, como no investmentSeries: um ano futuro
+// teria o valor no fim a 0 e o ganho errado.
+function investmentMonths() {
+  const now = thisMonth();
+  return new Set([...D.inv_moves.map(x => ymOf(x.date)), ...D.valuations.map(v => v.month)].filter(m => m <= now));
+}
+
+// Os anos que se podem escolher nos Investimentos: do primeiro com aportes, resgates ou valores até ao de hoje (nunca um futuro,
+// como no summaryYears); sem investimentos, só o de hoje
+function investmentYears() {
+  const now = Number(thisMonth().slice(0, 4)), years = [...investmentMonths()].map(m => Number(m.slice(0, 4)));
+  const out = [];
+  for (let y = Math.min(now, ...years); y <= now; y++) out.push(String(y));
+  return out;
+}
+
+const INV_MODES = ['year', 'all'];
+
+/**
+ * O que fica escolhido nos Investimentos até fechar o separador (sessionStorage, ver o app.js), já conferido como no movView: o
+ * modo ('year' ou 'all', "Sempre", o de entrar), o ano (AAAA; por omissão o atual; um fora dos anos com dados volta ao atual no
+ * renderInvestments) e o investimento do filtro (um que já não exista sai no renderInvestments). { mode, year, filter }
+ */
+function invView(saved) {
+  const v = saved && typeof saved === 'object' ? saved : {};
+  return {
+    mode: INV_MODES.includes(v.mode) ? v.mode : 'all',
+    year: typeof v.year === 'string' && /^\d{4}$/.test(v.year) ? v.year : thisMonth().slice(0, 4),
+    filter: typeof v.filter === 'string' && v.filter.length <= 100 ? v.filter : '',
+  };
 }
 
 /** Dinheiro investido num investimento até ao fim de um mês. */
@@ -1821,6 +1863,42 @@ function yearPeriod(year) {
 function periodTx(p) { return D.transactions.filter(t => t.date >= p.start && t.date <= p.end); }
 
 /**
+ * Os investimentos num período (o yearPeriod de um ano), no Resumo do ano e nos Investimentos com um ano escolhido: um por
+ * investimento com valor ou aportes nesse ano (com filterId, só esse). O valor no fim de cada mês vem do investmentSeries (o
+ * último valor registado + os aportes desde então): start = no fim do ano anterior, end = no fim (no ano atual, hoje). in = os
+ * aportes, out = os resgates (o vendido), net = in − out, gain = end − start − net e ret = a rentabilidade no período (Modified
+ * Dietz: o ganho a dividir pelo valor no início + cada aporte líquido × a fração do período em que esteve investido; não é ao
+ * ano; NaN se essa base for < 1 €). soldGain = o ganho das vendas do período pelo custo médio (cada resgate − a parte do custo
+ * que saiu com ele, costTrail). { rows, total }, com o total das mesmas contas.
+ */
+function investmentPeriod(p, filterId = '') {
+  const before = addMonths(p.from, -1), span = daysBetween(addDays(p.start, -1), p.end);
+  const dietz = (v0, moves, gain) => {
+    let base = v0;
+    for (const x of moves) base += (x.move === 'contribution' ? x.amount : -x.amount) * Math.max(0, daysBetween(x.date < p.end ? x.date : p.end, p.end)) / span;
+    return base >= 1 ? gain / base : NaN;
+  };
+  const inPeriod = x => ymOf(x.date) >= p.from && ymOf(x.date) <= p.to;
+  const ids = new Set(investmentIds(filterId)), allMoves = [];
+  const rows = sortByName(D.investments).filter(i => ids.has(i.id)).map(i => {
+    const ser = investmentSeries(i.id);
+    const valAt = m => { const k = ser.months.indexOf(m); return k < 0 ? 0 : ser.value[k]; };
+    const moves = D.inv_moves.filter(x => x.investment_id === i.id && inPeriod(x));
+    allMoves.push(...moves);
+    const start = valAt(before), end = valAt(p.to);
+    const sumOf = kind => round2(moves.reduce((sum, x) => sum + (x.move === kind ? x.amount : 0), 0));
+    const net = round2(moves.reduce((sum, x) => sum + (x.move === 'contribution' ? x.amount : -x.amount), 0));
+    const gain = round2(end - start - net);
+    const soldGain = round2(costTrail(i.id).sales.filter(inPeriod).reduce((sum, x) => sum + x.amount - x.cost, 0));
+    return { id: i.id, name: i.name, type: i.inv_type, start, in: sumOf('contribution'), out: sumOf('withdrawal'), net, end, gain,
+      ret: dietz(start, moves, gain), soldGain, moves: moves.length };
+  }).filter(r => r.start || r.end || r.moves);
+  const total = ['start', 'in', 'out', 'net', 'end', 'gain', 'soldGain'].reduce((o, k) => ({ ...o, [k]: round2(rows.reduce((sum, r) => sum + r[k], 0)) }), {});
+  total.ret = dietz(total.start, allMoves, total.gain);
+  return { rows, total };
+}
+
+/**
  * "Para onde foi o dinheiro" (o diagrama de fluxo do Resumo do ano): de onde veio o dinheiro e para onde foi. totals é o
  * flowTotals do período; inCats e outCats as categorias das entradas e dos gastos ({ category, amount }, do maior para o menor,
  * como as do yearSummary). À esquerda (sources), as entradas por categoria (até maxIn; com mais, as mais pequenas juntas em
@@ -1913,27 +1991,6 @@ function yearSummary(year) {
       prev: old ? old[category] || 0 : null, budget: dir === 'out' && budgetOf[category] !== undefined ? budgetOf[category] : null }));
   };
 
-  // investimentos: o valor no fim de cada mês vem do investmentSeries (o último valor registado + os aportes desde então)
-  const span = daysBetween(addDays(p.start, -1), p.end);
-  const dietz = (v0, moves, gain) => {
-    let base = v0;
-    for (const x of moves) base += (x.move === 'contribution' ? x.amount : -x.amount) * Math.max(0, daysBetween(x.date < p.end ? x.date : p.end, p.end)) / span;
-    return base >= 1 ? gain / base : NaN;
-  };
-  const allMoves = [];
-  const invRows = sortByName(D.investments).map(i => {
-    const ser = investmentSeries(i.id);
-    const valAt = m => { const k = ser.months.indexOf(m); return k < 0 ? 0 : ser.value[k]; };
-    const moves = D.inv_moves.filter(x => x.investment_id === i.id && ymOf(x.date) >= p.from && ymOf(x.date) <= p.to);
-    allMoves.push(...moves);
-    const start = valAt(before), end = valAt(p.to);
-    const net = round2(moves.reduce((sum, x) => sum + (x.move === 'contribution' ? x.amount : -x.amount), 0));
-    const gain = round2(end - start - net);
-    return { id: i.id, name: i.name, type: i.inv_type, start, net, end, gain, ret: dietz(start, moves, gain), moves: moves.length };
-  }).filter(r => r.start || r.end || r.moves);
-  const invTotal = ['start', 'net', 'end', 'gain'].reduce((o, k) => ({ ...o, [k]: round2(invRows.reduce((sum, r) => sum + r[k], 0)) }), {});
-  invTotal.ret = dietz(invTotal.start, allMoves, invTotal.gain);
-
   // créditos: saldos de loanBalanceAt (no mês atual, loanCurrent, como no património líquido) e o histórico do ano. A dívida
   // no início só se sabe com um saldo registado até lá (ou se o crédito começou depois: 0); senão fica null (o montante
   // inicial, de quando o crédito começou, não serve)
@@ -1968,7 +2025,7 @@ function yearSummary(year) {
     months: monthRows,
     networth: { start: nwStart, end: nwAt(p.to), startMonth },
     outCats: cats('out'), inCats: cats('in'),
-    investments: { rows: invRows, total: invTotal },
+    investments: investmentPeriod(p),
     loans: { rows: loanRows, total: loanTotal },
     highlights: { biggest, topMonth: pick(full, (m, a) => m.out > a.out), lowMonth: pick(full, (m, a) => m.out < a.out),
       bestRate: pick(full.filter(m => m.in > 0), (m, a) => m.rate > a.rate), up, down },

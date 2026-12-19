@@ -398,6 +398,16 @@
     <div class="toolbar">
       <div class="toolbar-left">
         <select class="inline" id="inv-filter"><option value="">Carteira completa</option></select>
+        <!-- Ano / Sempre: com um ano, os cartões e as tabelas passam a ser desse ano (investmentPeriod); os gráficos ficam iguais -->
+        <div class="seg" id="inv-period-mode">
+          <button data-mode="year">Ano</button>
+          <button data-mode="all" class="active">Sempre</button>
+        </div>
+        <div class="period-picker hidden" id="inv-period-nav">
+          <button class="nav-btn" data-step="-1" aria-label="Ano anterior">‹</button>
+          <button class="period-label period-btn" id="inv-period-label" title="Escolher o ano" aria-haspopup="dialog" aria-expanded="false">—</button>
+          <button class="nav-btn" data-step="1" aria-label="Ano seguinte">›</button>
+        </div>
       </div>
       <div class="toolbar-right">
         <button class="text-btn" data-action="import" data-format="inv"><svg class="ico" aria-hidden="true"><use href="#i-upload"/></svg>Importar</button>
@@ -408,11 +418,12 @@
       </div>
     </div>
 
+    <!-- Os nomes dos cartões mudam com um ano escolhido: investido, valor no fim, ganho e vendido nesse ano (renderInvestments) -->
     <div class="stats" style="margin-top:16px">
-      <div class="stat"><div class="stat-label">Total investido</div><div class="stat-value" id="inv-invested">—</div><div class="stat-sub">aportes − resgates</div></div>
-      <div class="stat"><div class="stat-label">Valor atual</div><div class="stat-value" id="inv-value">—</div><div class="stat-sub" id="inv-value-sub"></div></div>
-      <div class="stat"><div class="stat-label">Ganho / perda</div><div class="stat-value" id="inv-gain">—</div><div class="stat-sub" id="inv-gain-sub"></div></div>
-      <div class="stat"><div class="stat-label">Aportes este ano</div><div class="stat-value" id="inv-year">—</div><div class="stat-sub" id="inv-year-sub"></div></div>
+      <div class="stat"><div class="stat-label" id="inv-invested-label">Total investido</div><div class="stat-value" id="inv-invested">—</div><div class="stat-sub" id="inv-invested-sub">aportes − resgates</div></div>
+      <div class="stat"><div class="stat-label" id="inv-value-label">Valor atual</div><div class="stat-value" id="inv-value">—</div><div class="stat-sub" id="inv-value-sub"></div></div>
+      <div class="stat"><div class="stat-label" id="inv-gain-label">Ganho / perda</div><div class="stat-value" id="inv-gain">—</div><div class="stat-sub" id="inv-gain-sub"></div></div>
+      <div class="stat"><div class="stat-label" id="inv-year-label">Aportes este ano</div><div class="stat-value" id="inv-year">—</div><div class="stat-sub" id="inv-year-sub"></div></div>
     </div>
 
     <!-- Alocação por tipo de investimento, com alvos opcionais (allocation no calc.js); só na carteira completa e com valor -->
@@ -441,12 +452,12 @@
     </div>
 
     <div class="panel" style="margin-top:16px">
-      <div class="panel-header"><div class="panel-title">Os teus investimentos</div></div>
+      <div class="panel-header"><div class="panel-title" id="inv-table-title">Os teus investimentos</div></div>
       <div class="table-wrap" id="inv-table"></div>
     </div>
 
     <div class="panel" style="margin-top:16px">
-      <div class="panel-header"><div class="panel-title">Aportes e resgates</div></div>
+      <div class="panel-header"><div class="panel-title" id="imv-table-title">Aportes e resgates</div></div>
       <div class="table-wrap" id="imv-table"></div>
     </div>
   </section>

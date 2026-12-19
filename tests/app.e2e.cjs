@@ -3,7 +3,8 @@
 // voltar e o F5, sair e entrar e uma conta sem admin; no PC, também os formulários dos movimentos e das contas (categoria
 // sugerida, "Mais opções", apagar e "Anular", contas fechadas), o acesso anterior, o fecho do mês, a página inicial à medida e o
 // registo rápido; nas duas larguras, o número de coisas por ver, a grelha do período e o que fica escolhido nos Movimentos depois
-// de um F5. Um erro de JavaScript também conta como falha.
+// de um F5, e os Investimentos num ano (Ano / Sempre, as setas, a grelha dos anos e o F5). Um erro de JavaScript também conta
+// como falha.
 //
 // Uso:  node tests/app.e2e.cjs [--out <pasta das capturas>]
 // Sai com 0 se tudo passou e com 1 se alguma verificação falhou. Precisa do Node, do Python 3 (serve os ficheiros do site) e do
@@ -975,6 +976,120 @@ async function runNonAdmin(browser, SITE) {
   await page.close();
 }
 
+// ── os Investimentos num ano (Ano / Sempre, as setas, a grelha dos anos e o que fica depois de um F5), no PC e no telemóvel ──
+async function runInvYear(browser, label, viewport, SITE) {
+  const mobile = viewport.width <= 960;
+  const page = await browser.newPage({ viewport });
+  const { data } = await setup(page, true, label);
+  const Y = monthsAgo(0).slice(0, 4), PY = String(Number(Y) - 1);
+  // um 2.º investimento com um aporte e um valor há 12 meses (é sempre no ano anterior) e um resgate do fundo este mês
+  const OBR = 'INV_' + hex(2);
+  data.investments.push({ id: OBR, kind: 'investment', name: 'Fundo de obrigações', inv_type: 'Obrigações', notes: '', archived: false });
+  data.inv_moves.push({ id: `IMV_${day(12, 8)}_${hex(991)}`, kind: 'inv_move', investment_id: OBR, date: day(12, 8), move: 'contribution',
+    amount: 1000, description: 'Aporte', approx: false },
+  { id: `IMV_${day(0, 1)}_${hex(992)}`, kind: 'inv_move', investment_id: ETF, date: day(0, 1), move: 'withdrawal', amount: 300,
+    description: 'Venda', approx: false });
+  data.valuations.push({ id: `VAL_${hex(2)}_${monthsAgo(12)}`, kind: 'valuation', investment_id: OBR, month: monthsAgo(12), value: 1010 });
+  const sumOf = (move, year, id = '') => data.inv_moves.filter(x => x.move === move && x.date.startsWith(year) && (!id || x.investment_id === id))
+    .reduce((s2, x) => s2 + x.amount, 0);
+  await page.goto(SITE + '/');
+  await login(page);
+  await sideClick(page, mobile, '.side-link[data-go="inv"]');
+  const cards = () => page.evaluate(() => ['invested', 'value', 'gain', 'year'].map(k => [$(`#inv-${k}-label`).textContent, $(`#inv-${k}`).textContent]));
+  const start = await page.evaluate(() => ({ mode: $('#inv-period-mode .active').dataset.mode, nav: !$('#inv-period-nav').classList.contains('hidden') }));
+  const all = await cards();
+  check(`${label}: os Investimentos começam em "Sempre", como antes`, start.mode === 'all' && !start.nav && all[0][0] === 'Total investido' &&
+    all[3][0] === 'Aportes este ano', JSON.stringify({ start, all }));
+
+  // "Ano": os cartões e as tabelas passam a ser do ano de hoje; os gráficos ficam
+  await page.click('#inv-period-mode [data-mode="year"]');
+  await pause(page);
+  const yr = await page.evaluate(([Y, inY, outY]) => ({ label: $('#inv-period-label').textContent, cards: ['invested', 'value', 'gain', 'year'].map(k => [$(`#inv-${k}-label`).textContent, $(`#inv-${k}`).textContent]),
+    want: [eur(inY), eur(outY)], sold: $('#inv-year-sub').textContent, tableTitle: $('#inv-table-title').textContent,
+    heads: [...document.querySelectorAll('#inv-table thead th')].map(t => t.textContent),
+    imvTitle: $('#imv-table-title').textContent, imvDates: [...document.querySelectorAll('#imv-table tbody tr td.date')].map(t => t.textContent),
+    charts: ['chart-inv-value', 'chart-inv-contrib', 'chart-inv-gain'].every(id => document.getElementById(id).getBoundingClientRect().height > 50),
+    nextOff: $('#inv-period-nav [data-step="1"]').disabled }), [Y, sumOf('contribution', Y), sumOf('withdrawal', Y)]);
+  const imvInYear = data.inv_moves.filter(x => x.date.startsWith(Y)).length;
+  check(`${label}: "Ano" mostra o investido, o valor de hoje, o ganho e o vendido deste ano`, yr.label === Y &&
+    yr.cards[0][0] === `Investido em ${Y}` && yr.cards[0][1] === yr.want[0] && yr.cards[1][0] === 'Valor hoje' &&
+    yr.cards[2][0] === `Ganho / perda em ${Y}` && yr.cards[3][0] === `Vendido em ${Y}` && yr.cards[3][1] === yr.want[1] &&
+    /^(ganho|perda) de .+ nas vendas$/.test(yr.sold) && yr.nextOff, JSON.stringify(yr));
+  check(`${label}: num ano, as tabelas são desse ano e os gráficos ficam`, yr.tableTitle === `Os teus investimentos em ${Y}` &&
+    yr.heads.includes('Vendido') && yr.heads.includes(`Fim de ${PY}`) && !yr.heads.includes('Por ano') &&
+    yr.imvTitle === `Aportes e resgates em ${Y}` && yr.imvDates.length === imvInYear && yr.charts, JSON.stringify(yr));
+  check(`${label}: Investimentos num ano sem scroll horizontal`, await noHorizontalScroll(page));
+  await shot(page, `${label}-ano`);
+
+  // ‹ vai para o ano anterior (o 1.º com dados: não tem ‹)
+  await page.click('#inv-period-nav [data-step="-1"]');
+  await pause(page);
+  const prev = await page.evaluate(([inPY]) => ({ label: $('#inv-period-label').textContent, value: $('#inv-value-label').textContent,
+    invested: $('#inv-invested').textContent, want: eur(inPY), prevOff: $('#inv-period-nav [data-step="-1"]').disabled,
+    names: [...document.querySelectorAll('#inv-table tbody tr:not(.year-total) .li-name')].map(a => a.textContent) }), [sumOf('contribution', PY)]);
+  check(`${label}: ‹ mostra o ano anterior, até ao 1.º com dados`, prev.label === PY && prev.value === `Valor no fim de ${PY}` &&
+    prev.invested === prev.want && prev.prevOff && prev.names.includes('Fundo de obrigações'), JSON.stringify(prev));
+
+  // a grelha dos anos: os dois anos, o escolhido marcado; escolher o de hoje fecha-a
+  await page.click('#inv-period-label');
+  await pause(page, 150);
+  const grid = await page.evaluate(() => {
+    const el = document.querySelector('.period-pop');
+    return el && { years: [...el.querySelectorAll('.period-opt')].map(o => o.textContent), active: el.querySelector('.period-opt.active')?.textContent,
+      head: !!el.querySelector('.period-pop-head'), expanded: $('#inv-period-label').getAttribute('aria-expanded'),
+      heights: [...new Set([...el.querySelectorAll('.period-opt')].map(o => Math.round(o.getBoundingClientRect().height)))] };
+  });
+  check(`${label}: o ano abre a grelha dos anos`, grid && grid.years.join() === [PY, Y].join() && grid.active === PY && !grid.head &&
+    grid.expanded === 'true' && grid.heights.length === 1 && (mobile ? grid.heights[0] === 44 : grid.heights[0] <= 44), JSON.stringify(grid));
+  await page.click(`.period-pop [data-period-pick^="${Y}-"]`);
+  await pause(page);
+  check(`${label}: escolher na grelha fecha-a e mostra esse ano`, !(await visible(page, '.period-pop')) &&
+    (await page.textContent('#inv-period-label')) === Y && await page.evaluate(() => document.activeElement?.id) === 'inv-period-label');
+
+  // um investimento no filtro: os cartões são só dele; o ano, o filtro e o "Ano" ficam depois de um F5
+  await page.selectOption('#inv-filter', ETF);
+  await pause(page);
+  await page.reload();
+  await pause(page, 900);
+  const kept = await page.evaluate(([inY]) => ({ tab: !$('#tab-inv').classList.contains('hidden'), mode: $('#inv-period-mode .active').dataset.mode,
+    label: $('#inv-period-label').textContent, filter: $('#inv-filter').value, invested: $('#inv-invested').textContent, want: eur(inY) }),
+    [sumOf('contribution', Y, ETF)]);
+  check(`${label}: depois do F5, o mesmo ano e o mesmo investimento`, kept.tab && kept.mode === 'year' && kept.label === Y &&
+    kept.filter === ETF && kept.invested === kept.want, JSON.stringify(kept));
+  // um valor estragado volta a "Sempre", na carteira completa
+  await page.evaluate(() => sessionStorage.setItem('ledger.invView', '{"mode":"mês","year":"20x6"}'));
+  await page.reload();
+  await pause(page, 900);
+  const reset = await page.evaluate(() => ({ mode: $('#inv-period-mode .active').dataset.mode, filter: $('#inv-filter').value,
+    label: $('#inv-invested-label').textContent }));
+  check(`${label}: um valor estragado volta a "Sempre"`, reset.mode === 'all' && reset.filter === '' && reset.label === 'Total investido',
+    JSON.stringify(reset));
+  // "Sempre" volta às tabelas de sempre; sair esquece o "Ano"
+  await page.click('#inv-period-mode [data-mode="year"]');
+  await pause(page);
+  await page.click('#inv-period-mode [data-mode="all"]');
+  await pause(page);
+  const back = await page.evaluate(() => ({ title: $('#inv-table-title').textContent, heads: [...document.querySelectorAll('#inv-table thead th')].map(t => t.textContent),
+    imvTitle: $('#imv-table-title').textContent, nav: $('#inv-period-nav').classList.contains('hidden') }));
+  check(`${label}: "Sempre" volta aos cartões e às tabelas de sempre`, back.title === 'Os teus investimentos' && back.heads.includes('Por ano') &&
+    back.imvTitle === 'Aportes e resgates' && back.nav, JSON.stringify(back));
+  await page.click('#inv-period-mode [data-mode="year"]');
+  await pause(page);
+  await sideClick(page, mobile, '#logout-btn');
+  const gone = await page.evaluate(() => sessionStorage.getItem('ledger.invView'));
+  await login(page);
+  await sideClick(page, mobile, '.side-link[data-go="inv"]');
+  const fresh = await page.evaluate(() => $('#inv-period-mode .active').dataset.mode);
+  check(`${label}: sair esquece o ano dos Investimentos`, gone === null && fresh === 'all', JSON.stringify({ gone, fresh }));
+  // captura no tema escuro, num ano
+  await page.evaluate(() => localStorage.setItem('ledger.theme', 'dark'));
+  await page.click('#inv-period-mode [data-mode="year"]');
+  await page.reload();
+  await pause(page, 900);
+  await shot(page, `${label}-ano-escuro`);
+  await page.close();
+}
+
 // ── servidor local com os ficheiros do site ──
 const freePort = () => new Promise(res => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
 async function waitFor(url, ms = 10000) {
@@ -1001,6 +1116,8 @@ async function waitFor(url, ms = 10000) {
     await runNews(browser, SITE);
     await runPeriod(browser, 'período (pc)', { width: 1280, height: 860 }, SITE);
     await runPeriod(browser, 'período (telemóvel)', { width: 390, height: 844 }, SITE);
+    await runInvYear(browser, 'investimentos no ano (pc)', { width: 1280, height: 860 }, SITE);
+    await runInvYear(browser, 'investimentos no ano (telemóvel)', { width: 390, height: 844 }, SITE);
     await runNonAdmin(browser, SITE);
   } catch (e) {
     check('o teste chegou ao fim', false, e.message.split('\n')[0]);

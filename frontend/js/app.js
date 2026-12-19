@@ -14,6 +14,8 @@ const S = {
   movBulkCat: '',    // categoria escolhida para os selecionados
   movSearch: '',     // texto da caixa de pesquisa dos Movimentos
   invFilter: '',
+  invMode: 'all',    // Investimentos: 'all' ("Sempre") ou 'year' (os cartões e as tabelas de um ano)
+  invYear: thisMonth().slice(0, 4),   // o ano escolhido nos Investimentos (AAAA)
   loanHistory: '',   // crédito mostrado no histórico de prestações
   adminUser: '',     // utilizador escolhido no filtro dos logins (separador Utilizadores)
   year: '',          // ano mostrado no Resumo do ano (vazio = o atual)
@@ -58,6 +60,7 @@ function logout() {
   $('#daily-backup').disabled = true;
   clearAdmin();
   forgetMovView();   // quem entrar a seguir começa nos Movimentos em "Mês", sem os filtros de quem saiu
+  forgetInvView();   // e nos Investimentos em "Sempre", na carteira completa
   goHomeNow();       // quem entrar a seguir começa na página inicial
   renderNetWorth();  // com os dados já vazios: tira os números, as metas e os avisos de quem saiu (cartões e barra lateral)
   updateAdminUi();   // já sem sessão: esconde o selo e o separador Utilizadores
@@ -235,6 +238,7 @@ async function loadData() {
     D = { ...emptyData(), ...(await api.loadAll()) };
     setStatus(true);
     if (!movViewReady) restoreMovView();   // o que estava escolhido nos Movimentos antes do F5 (já com as contas e as categorias)
+    if (!invViewReady) restoreInvView();   // e nos Investimentos
     renderAll();
   } catch (e) {
     setStatus(false);
@@ -1145,26 +1149,31 @@ if (!store.get('refreshToken')) forgetMovView();
 // Carregar no mês (ou no ano) abre os 12 meses de um ano, com ‹ › para outro ano, ou os anos, para saltar logo para lá em vez
 // de carregar muitas vezes nas setas. Os meses sem movimentos ficam mais claros, mas escolhem-se na mesma (para meter
 // movimentos num mês vazio). Abre fixa no ecrã, como a lista das categorias; fecha ao escolher, com Esc (o foco volta ao
-// período), ao carregar fora e ao mudar de página.
-let periodPop = null;   // a grelha aberta: { el, year (o ano à vista na grelha dos meses) }
+// período), ao carregar fora e ao mudar de página. A mesma grelha serve o ano dos Investimentos (só os anos, com os que têm
+// aportes, resgates ou valores mais escuros).
+// A grelha aberta: { el, btn (o período que a abriu), mode, anchor, months (os meses com dados, para o periodGrid), empty (o
+// title dos que não têm), pick (o que fazer com o escolhido, AAAA-MM), year (o ano à vista na grelha dos meses) }
+let periodPop = null;
 function closePeriodGrid(focus = false) {
   if (!periodPop) return;
+  const { btn } = periodPop;
   periodPop.el.remove();
   periodPop = null;
-  $('#mov-period-label').setAttribute('aria-expanded', 'false');
-  if (focus) $('#mov-period-label').focus();
+  btn.setAttribute('aria-expanded', 'false');
+  if (focus) btn.focus();
 }
 // Por baixo do período, sempre dentro do ecrã
 function placePeriodGrid() {
-  const r = $('#mov-period-label').getBoundingClientRect(), el = periodPop.el;
+  const r = periodPop.btn.getBoundingClientRect(), el = periodPop.el;
   el.style.top = `${Math.max(8, Math.min(r.bottom + 6, innerHeight - el.offsetHeight - 8))}px`;
   el.style.left = `${Math.max(8, Math.min(r.left, innerWidth - el.offsetWidth - 8))}px`;
 }
 function drawPeriodGrid() {
-  const g = periodGrid(S.movMode, S.movAnchor, periodPop.year);
+  const { mode, anchor, months, empty } = periodPop;
+  const g = periodGrid(mode, anchor, periodPop.year, months);
   const cell = x => `<button type="button" class="period-opt${x.has ? '' : ' no-moves'}${x.chosen ? ' active' : ''}${x.current ? ' current' : ''}"
-    data-period-pick="${esc(x.value)}"${x.chosen ? ' aria-current="true"' : ''}${x.has ? '' : ' title="Sem movimentos"'}>${esc(x.label)}</button>`;
-  const head = S.movMode === 'month' ? `<div class="period-pop-head">
+    data-period-pick="${esc(x.value)}"${x.chosen ? ' aria-current="true"' : ''}${x.has ? '' : ` title="${esc(empty)}"`}>${esc(x.label)}</button>`;
+  const head = mode === 'month' ? `<div class="period-pop-head">
       <button type="button" class="nav-btn" data-period-year="-1" aria-label="Ano anterior"${g.prev ? '' : ' disabled'}>‹</button>
       <b>${g.year}</b>
       <button type="button" class="nav-btn" data-period-year="1" aria-label="Ano seguinte"${g.next ? '' : ' disabled'}>›</button>
@@ -1172,17 +1181,18 @@ function drawPeriodGrid() {
   periodPop.el.innerHTML = `${head}<div class="period-grid">${g.items.map(cell).join('')}</div>`;
   if (g.year) periodPop.year = g.year;
 }
-function openPeriodGrid() {
+// opts: { btn, mode, anchor, months, empty, pick } (ver periodPop)
+function openPeriodGrid(opts) {
   if (periodPop) return closePeriodGrid();   // carregar outra vez no período fecha a grelha
   const el = document.createElement('div');
   el.className = 'period-pop';
   el.setAttribute('role', 'dialog');
-  el.setAttribute('aria-label', S.movMode === 'month' ? 'Escolher o mês' : 'Escolher o ano');
+  el.setAttribute('aria-label', opts.mode === 'month' ? 'Escolher o mês' : 'Escolher o ano');
   document.body.appendChild(el);
-  periodPop = { el, year: Number(S.movAnchor.slice(0, 4)) };
+  periodPop = { ...opts, el, year: Number(opts.anchor.slice(0, 4)) };
   drawPeriodGrid();
   placePeriodGrid();
-  $('#mov-period-label').setAttribute('aria-expanded', 'true');
+  opts.btn.setAttribute('aria-expanded', 'true');
   (el.querySelector('.period-opt.active') || el.querySelector('.period-opt')).focus();
   el.addEventListener('click', e => {
     e.stopPropagation();   // trocar de ano desenha a grelha de novo: o botão carregado já não está nela e contava como "fora"
@@ -1195,14 +1205,15 @@ function openPeriodGrid() {
     }
     const b = e.target.closest('[data-period-pick]');
     if (!b) return;
-    S.movAnchor = b.dataset.periodPick;
+    const { pick } = periodPop;
     closePeriodGrid(true);
-    renderMovements();
+    pick(b.dataset.periodPick);
   });
   el.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); closePeriodGrid(true); } });
 }
-$('#mov-period-label').addEventListener('click', openPeriodGrid);
-document.addEventListener('click', e => { if (periodPop && !$('#mov-period-label').contains(e.target)) closePeriodGrid(); });
+$('#mov-period-label').addEventListener('click', e => openPeriodGrid({ btn: e.currentTarget, mode: S.movMode, anchor: S.movAnchor,
+  empty: 'Sem movimentos', pick: m => { S.movAnchor = m; renderMovements(); } }));
+document.addEventListener('click', e => { if (periodPop && !periodPop.btn.contains(e.target)) closePeriodGrid(); });
 addEventListener('scroll', e => { if (periodPop && !periodPop.el.contains(e.target)) placePeriodGrid(); }, true);
 addEventListener('resize', () => { if (periodPop) placePeriodGrid(); });
 
@@ -2184,32 +2195,99 @@ function showMovementsMatching(text) {
 // ════════ INVESTIMENTOS ════════
 // Filtro: carteira completa ou um investimento
 $('#inv-filter').addEventListener('change', e => { S.invFilter = e.target.value; renderInvestments(); });
+// Ano / Sempre, as setas ‹ › e a grelha dos anos (openPeriodGrid, a mesma dos Movimentos)
+$$('#inv-period-mode button').forEach(b => b.addEventListener('click', () => { S.invMode = b.dataset.mode; renderInvestments(); }));
+$$('#inv-period-nav .nav-btn').forEach(b => b.addEventListener('click', () => {
+  S.invYear = String(Number(S.invYear) + Number(b.dataset.step));
+  renderInvestments();
+}));
+$('#inv-period-label').addEventListener('click', e => openPeriodGrid({ btn: e.currentTarget, mode: 'year', anchor: `${S.invYear}-01`,
+  months: investmentMonths(), empty: 'Sem aportes, resgates nem valores', pick: m => { S.invYear = m.slice(0, 4); renderInvestments(); } }));
+
+// ── o que está escolhido nos Investimentos (invView no calc.js): fica até fechar o separador, como nos Movimentos ──
+// Ano / Sempre, o ano e o investimento do filtro ficam no sessionStorage ("ledger.invView"): um F5 não os perde; fechar o
+// separador ou sair volta a "Sempre" e à carteira completa. Só se lê quando os dados chegam (antes, o renderInvestments tirava o
+// investimento do filtro, que ainda não conhecia) e só se grava a partir daí.
+const INV_VIEW_KEY = 'ledger.invView';
+let invViewReady = false;
+function applyInvView(v) { Object.assign(S, { invMode: v.mode, invYear: v.year, invFilter: v.filter }); }
+function restoreInvView() {
+  let saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem(INV_VIEW_KEY) || 'null'); } catch { /* estragado ou sem armazenamento */ }
+  applyInvView(invView(saved));
+  invViewReady = true;
+}
+function saveInvView() {
+  if (!invViewReady) return;
+  try { sessionStorage.setItem(INV_VIEW_KEY, JSON.stringify({ mode: S.invMode, year: S.invYear, filter: S.invFilter })); } catch { /* sem armazenamento */ }
+}
+function forgetInvView() {
+  try { sessionStorage.removeItem(INV_VIEW_KEY); } catch { /* sem armazenamento */ }
+  invViewReady = false;
+  applyInvView(invView(null));
+}
+// Sem sessão, o que estava guardado era de quem saiu (como o forgetMovView; aqui, depois de o INV_VIEW_KEY existir)
+if (!store.get('refreshToken')) forgetInvView();
 
 // Explicação da rentabilidade anual (no cartão do ganho e no título da coluna "Por ano")
 const ANNUAL_RETURN_TITLE = 'Rentabilidade anual: conta com a data de cada aporte e resgate (como a TIR). '
   + 'Só aparece com o valor registado e pelo menos 1 ano desde o primeiro aporte.';
+// Num ano escolhido: o ganho do ano e o das vendas (no cartão, por baixo do vendido e na nota da tabela)
+const YEAR_GAIN_TITLE = 'Ganho no ano: o valor no fim − o valor no início − (aportes − resgates).';
+const SOLD_GAIN_TITLE = 'O ganho das vendas: o que resgataste menos a parte do custo que saiu com cada resgate (pelo custo médio). '
+  + 'Sem comissões nem impostos.';
 
-// Desenha o separador Investimentos: resumo, 3 gráficos e 2 tabelas
+// Um cartão dos Investimentos: o nome, o valor (com a cor, cls) e o texto por baixo (com a explicação no title)
+function invStat(id, label, value, sub, cls = '', title = '') {
+  $(`#inv-${id}-label`).textContent = label;
+  $(`#inv-${id}`).textContent = value;
+  $(`#inv-${id}`).className = `stat-value${cls ? ` ${cls}` : ''}`;
+  $(`#inv-${id}-sub`).textContent = sub;
+  $(`#inv-${id}-sub`).title = title;
+}
+// "ganho de 120 €" ou "perda de 30 €" (o ganho das vendas)
+const soldGainText = g => `${g >= 0 ? 'ganho' : 'perda'} de ${eur(Math.abs(g))}`;
+
+// Desenha o separador Investimentos: resumo, 3 gráficos e 2 tabelas. Com um ano escolhido ("Ano"), os cartões e as tabelas são
+// desse ano (investmentPeriod, como no Resumo do ano); os gráficos e a alocação ficam sempre iguais (desde o início, hoje).
 function renderInvestments() {
   S.invFilter = fillSelect($('#inv-filter'), sortByName(D.investments).map(i => ({ value: i.id, label: i.name })), S.invFilter, 'Carteira completa');
   const f = S.invFilter;
-  const sum = f ? investmentSummary(f) : portfolioSummary();
-  const year = thisMonth().slice(0, 4);
-  const yearMonths = monthRange(`${year}-01`, thisMonth());
-  const yearContrib = netContributions(yearMonths, f).reduce((s, x) => s + x, 0);
+  // um ano sem dados (ex.: guardado antes de apagar os aportes, ou mudado à mão) volta ao de hoje
+  const years = investmentYears();
+  if (!years.includes(S.invYear)) S.invYear = thisMonth().slice(0, 4);
+  const byYear = S.invMode === 'year', y = S.invYear;
+  $$('#inv-period-mode button').forEach(x => x.classList.toggle('active', x.dataset.mode === S.invMode));
+  $('#inv-period-nav').classList.toggle('hidden', !byYear);
+  $('#inv-period-label').textContent = y;
+  $('#inv-period-nav [data-step="-1"]').disabled = y === years[0];
+  $('#inv-period-nav [data-step="1"]').disabled = y === years[years.length - 1];
+  saveInvView();
 
-  $('#inv-invested').textContent = eur(sum.invested);
-  $('#inv-value').textContent = eur(sum.value);
-  const lastVal = D.valuations.filter(v => !f || v.investment_id === f).reduce((m, v) => (v.month > m ? v.month : m), '');
-  $('#inv-value-sub').textContent = lastVal ? `último valor registado: ${monthLabel(lastVal)}` : 'sem valores registados — usa "Atualizar mês"';
-  $('#inv-gain').textContent = eurSigned(sum.gain);
-  $('#inv-gain').className = 'stat-value ' + signClass(sum.gain);
-  // por baixo do ganho: a % sobre o investido e, com pelo menos 1 ano de histórico, a rentabilidade anual (annualReturn)
-  const annual = annualReturn(f);
-  $('#inv-gain-sub').textContent = isFinite(sum.gainPct) ? `${pct(sum.gainPct)} sobre o investido${isFinite(annual) ? ` · ${pct(annual)} ao ano` : ''}` : '—';
-  $('#inv-gain-sub').title = isFinite(annual) ? ANNUAL_RETURN_TITLE : '';
-  $('#inv-year').textContent = eurSigned(round2(yearContrib));
-  $('#inv-year-sub').textContent = `${year} · média ${eurShort(yearContrib / yearMonths.length)}/mês`;
+  const p = byYear ? yearPeriod(y) : null;
+  const period = byYear ? investmentPeriod(p) : null;          // todos (para a tabela)
+  if (byYear) {
+    const t = (f ? investmentPeriod(p, f) : period).total, n = monthRange(p.from, p.to).length;
+    invStat('invested', `Investido em ${y}`, eur(t.in), `aportes · média ${eurShort(t.in / n)}/mês`);
+    invStat('value', p.current ? 'Valor hoje' : `Valor no fim de ${y}`, eur(t.end), `no fim de ${Number(y) - 1}: ${eur(t.start)}`);
+    invStat('gain', `Ganho / perda em ${y}`, eurSigned(t.gain), isFinite(t.ret) ? `${pct(t.ret)} no período` : '—', signClass(t.gain),
+      `${YEAR_GAIN_TITLE} "No período": ${YEAR_RETURN_TITLE}`);
+    invStat('year', `Vendido em ${y}`, eur(t.out), t.out > 0 ? `${soldGainText(t.soldGain)} nas vendas` : 'sem resgates', '',
+      t.out > 0 ? SOLD_GAIN_TITLE : '');
+  } else {
+    const sum = f ? investmentSummary(f) : portfolioSummary();
+    const now = thisMonth().slice(0, 4), yearMonths = monthRange(`${now}-01`, thisMonth());
+    const yearContrib = netContributions(yearMonths, f).reduce((s2, x) => s2 + x, 0);
+    const lastVal = D.valuations.filter(v => !f || v.investment_id === f).reduce((m, v) => (v.month > m ? v.month : m), '');
+    // por baixo do ganho: a % sobre o investido e, com pelo menos 1 ano de histórico, a rentabilidade anual (annualReturn)
+    const annual = annualReturn(f);
+    invStat('invested', 'Total investido', eur(sum.invested), 'aportes − resgates');
+    invStat('value', 'Valor atual', eur(sum.value), lastVal ? `último valor registado: ${monthLabel(lastVal)}` : 'sem valores registados — usa "Atualizar mês"');
+    invStat('gain', 'Ganho / perda', eurSigned(sum.gain),
+      isFinite(sum.gainPct) ? `${pct(sum.gainPct)} sobre o investido${isFinite(annual) ? ` · ${pct(annual)} ao ano` : ''}` : '—',
+      signClass(sum.gain), isFinite(annual) ? ANNUAL_RETURN_TITLE : '');
+    invStat('year', 'Aportes este ano', eurSigned(round2(yearContrib)), `${now} · média ${eurShort(yearContrib / yearMonths.length)}/mês`);
+  }
 
   renderAllocation(!f);
 
@@ -2256,7 +2334,29 @@ function renderInvestments() {
     },
   }, 'O ganho aparece quando registares o valor dos investimentos');
 
-  // tabela de investimentos (clicar no nome filtra a página por esse investimento)
+  // tabela de investimentos (clicar no nome filtra a página por esse investimento); num ano, a do ano
+  $('#inv-table-title').textContent = byYear ? `Os teus investimentos em ${y}` : 'Os teus investimentos';
+  if (byYear && D.investments.length) renderInvYearTable(p, period);
+  else renderInvAllTable();
+
+  // tabela de aportes e resgates (os 300 mais recentes; num ano, só os desse ano)
+  $('#imv-table-title').textContent = byYear ? `Aportes e resgates em ${y}` : 'Aportes e resgates';
+  const moves = D.inv_moves.filter(x => (!f || x.investment_id === f) && (!byYear || x.date.slice(0, 4) === y)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 300);
+  $('#imv-table').innerHTML = moves.length ? `<table class="data">
+    <thead><tr><th>Data</th><th>Investimento</th><th>Operação</th><th>Descrição</th><th class="num">Valor</th><th></th></tr></thead>
+    <tbody>${moves.map(x => `<tr>
+      <td class="date">${dateLabel(x.date)}</td>
+      <td>${esc(investmentName(x.investment_id))}</td>
+      <td><span class="badge ${x.move === 'contribution' ? 'in' : 'out'}">${x.move === 'contribution' ? 'Aporte' : 'Resgate'}</span>${x.approx ? '<span class="badge approx">≈</span>' : ''}</td>
+      <td class="desc muted">${esc(x.description) || '—'}</td>
+      <td class="num">${eur(x.amount)}</td>
+      <td class="actions"><button class="icon-btn" data-edit-imv="${esc(x.id)}" aria-label="Editar">✎</button><button class="icon-btn del" data-del-imv="${esc(x.id)}" aria-label="Apagar">✕</button></td>
+    </tr>`).join('')}</tbody></table>`
+    : `<div class="empty">${byYear ? `Sem aportes nem resgates em ${y}.` : 'Sem aportes ou resgates registados.'}</div>`;
+}
+
+// A tabela dos investimentos de sempre: investido, valor, ganho, a rentabilidade por ano, o peso e o último valor registado
+function renderInvAllTable() {
   const invs = sortByName(D.investments).map(i => ({ i, ...investmentSummary(i.id), annual: annualReturn(i.id) }));
   const totalValue = invs.reduce((s2, x) => s2 + x.value, 0);
   $('#inv-table').innerHTML = invs.length ? `<table class="data">
@@ -2273,20 +2373,30 @@ function renderInvestments() {
       <td class="actions">${x.value > 0 ? `<button class="icon-btn" data-sell-inv="${esc(x.i.id)}" aria-label="Simular venda" title="Simular venda">€</button>` : ''}<button class="icon-btn" data-edit-inv="${esc(x.i.id)}" aria-label="Editar">✎</button></td>
     </tr>`).join('')}</tbody></table>`
     : `<div class="empty">Ainda não tens investimentos.<br><button class="btn primary" data-action="inv-new">+ Investimento</button></div>`;
+}
 
-  // tabela de aportes e resgates (os 300 mais recentes)
-  const moves = D.inv_moves.filter(x => !f || x.investment_id === f).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 300);
-  $('#imv-table').innerHTML = moves.length ? `<table class="data">
-    <thead><tr><th>Data</th><th>Investimento</th><th>Operação</th><th>Descrição</th><th class="num">Valor</th><th></th></tr></thead>
-    <tbody>${moves.map(x => `<tr>
-      <td class="date">${dateLabel(x.date)}</td>
-      <td>${esc(investmentName(x.investment_id))}</td>
-      <td><span class="badge ${x.move === 'contribution' ? 'in' : 'out'}">${x.move === 'contribution' ? 'Aporte' : 'Resgate'}</span>${x.approx ? '<span class="badge approx">≈</span>' : ''}</td>
-      <td class="desc muted">${esc(x.description) || '—'}</td>
-      <td class="num">${eur(x.amount)}</td>
-      <td class="actions"><button class="icon-btn" data-edit-imv="${esc(x.id)}" aria-label="Editar">✎</button><button class="icon-btn del" data-del-imv="${esc(x.id)}" aria-label="Apagar">✕</button></td>
-    </tr>`).join('')}</tbody></table>`
-    : `<div class="empty">Sem aportes ou resgates registados.</div>`;
+// A tabela dos investimentos num ano (investmentPeriod, todos, como a de sempre): o valor no início e no fim, o investido, o
+// vendido (com o ganho dessas vendas por baixo), o ganho e a rentabilidade no período, e o total com 2 ou mais (sem o ganho das
+// vendas por baixo: o duplo sublinhado do total apanhava-o também; está no cartão "Vendido")
+function renderInvYearTable(p, period) {
+  const dash = '<span class="muted">—</span>';
+  const sold = (x, sub) => (x.out ? `${eur(x.out)}${sub ? `<div class="li-sub">${soldGainText(x.soldGain)}</div>` : ''}` : dash);
+  const cells = (x, sub = true) => `<td class="num">${eur(x.start)}</td><td class="num">${x.in ? eur(x.in) : dash}</td><td class="num">${sold(x, sub)}</td>
+    <td class="num">${eur(x.end)}</td><td class="num ${signClass(x.gain)}">${eurSigned(x.gain)}</td>
+    <td class="num ${isFinite(x.ret) ? signClass(x.ret) : 'muted'}">${pct(x.ret)}</td>`;
+  const { rows, total } = period;
+  $('#inv-table').innerHTML = rows.length ? `<table class="data">
+    <thead><tr><th>Investimento</th><th class="num">Fim de ${Number(p.year) - 1}</th><th class="num">Investido</th><th class="num">Vendido</th>
+      <th class="num">${p.current ? 'Hoje' : `Fim de ${p.year}`}</th><th class="num" title="${YEAR_GAIN_TITLE}">Ganho / perda</th>
+      <th class="num" title="Rentabilidade no período: ${YEAR_RETURN_TITLE}">No período</th><th></th></tr></thead>
+    <tbody>${rows.map(x => `<tr>
+      <td><a href="#" class="li-name" style="color:inherit" data-inv-focus="${esc(x.id)}">${esc(x.name)}</a><div class="li-sub">${esc(x.type)}</div></td>
+      ${cells(x)}
+      <td class="actions"><button class="icon-btn" data-edit-inv="${esc(x.id)}" aria-label="Editar">✎</button></td>
+    </tr>`).join('')}
+    ${rows.length > 1 ? `<tr class="year-total"><td>Total</td>${cells(total, false)}<td></td></tr>` : ''}</tbody></table>
+    <div class="chart-note year-note">${YEAR_GAIN_TITLE} Por baixo do vendido, ${SOLD_GAIN_TITLE.charAt(0).toLowerCase() + SOLD_GAIN_TITLE.slice(1)} "No período": ${YEAR_RETURN_TITLE}</div>`
+    : `<div class="empty">Sem investimentos em ${p.year}.</div>`;
 }
 
 // Formulário de investimento (criar / editar / apagar)
