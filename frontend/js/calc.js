@@ -823,6 +823,29 @@ function investmentIds(filterId) {
   return filterId ? [filterId] : D.investments.map(i => i.id);
 }
 
+/**
+ * Os investimentos para escolher num aporte ou resgate: só os abertos, mais os de keepIds (o do aporte que se edita), com
+ * " (fechado)" no nome dos fechados ("archived": já se vendeu tudo); com all, todos (no filtro dos Investimentos). Como o
+ * accountOptions das contas.
+ */
+function investmentOptions(keepIds = [], all = false) {
+  const keep = new Set(keepIds.filter(Boolean));
+  return sortByName(D.investments.filter(i => all || !i.archived || keep.has(i.id)))
+    .map(i => ({ value: i.id, label: i.archived ? `${i.name} (fechado)` : i.name }));
+}
+
+// Se o investimento tem aportes, resgates ou valores registados: com algum, não se apaga (fecha-se; o servidor recusa também)
+function investmentHasHistory(id) {
+  return D.inv_moves.some(x => x.investment_id === id) || D.valuations.some(v => v.investment_id === id);
+}
+
+// As linhas do "Atualizar mês" de um mês: os investimentos abertos e os fechados com um aporte, um resgate ou um valor nesse mês
+// (para o poder corrigir sem o reabrir), por nome
+function monthGridInvestments(month) {
+  return sortByName(D.investments.filter(i => !i.archived || D.valuations.some(v => v.investment_id === i.id && v.month === month)
+    || D.inv_moves.some(x => x.investment_id === i.id && ymOf(x.date) === month)));
+}
+
 // Primeiro mês com aportes ou valores registados nestes investimentos
 function firstInvestmentMonth(ids) {
   let m = null;

@@ -898,8 +898,10 @@ def post_items(user, event):
     # Nunca apagar uma chave que vai ser gravada neste mesmo pedido
     put_keys = {p["sk"] for p in puts}
     deletes -= put_keys
-    # uma conta só se apaga sem movimentos (os que também se apagam neste pedido não contam)
+    # uma conta só se apaga sem movimentos, e um investimento sem aportes, resgates nem valores (os que também se apagam neste
+    # pedido não contam)
     refuse_accounts_with_movements(user, {d for d in deletes if kind_of(d) == "account"}, deletes)
+    refuse_investments_with_history(user, {d for d in deletes if kind_of(d) == "investment"}, deletes)
     # Remove repetidos com a mesma chave (fica o último)
     unique = {p["sk"]: p for p in puts}
     write_and_delete(user, list(unique.values()), sorted(deletes))
@@ -922,12 +924,33 @@ def refuse_accounts_with_movements(user, account_ids, also_deleting=frozenset())
             raise ApiError(409, ACCOUNT_HAS_MOVEMENTS)
 
 
+INVESTMENT_HAS_HISTORY = ("Este investimento tem aportes, resgates ou valores registados: em vez de o apagar, marca "
+                          "\"Investimento fechado\" (o histórico fica)")
+
+
+def refuse_investments_with_history(user, investment_ids, also_deleting=frozenset()):
+    """409 se algum destes investimentos ainda tiver aportes, resgates ou valores mensais, fora dos que se apagam no mesmo pedido.
+
+    Como nas contas: um investimento com histórico fecha-se ("archived", só a 0 €, na app), não se apaga, para um engano não
+    levar os aportes e os valores dele. Vale para o DELETE /items/{id} e para a lista "delete" do POST /items.
+    """
+    if not investment_ids:
+        return
+    for m in query_all(user, "IMV_"):
+        if m["sk"] not in also_deleting and m.get("investment_id") in investment_ids:
+            raise ApiError(409, INVESTMENT_HAS_HISTORY)
+    for item_id in investment_ids:
+        if any(v["sk"] not in also_deleting for v in query_all(user, f"VAL_{hex_of(item_id, 'investment')}_")):
+            raise ApiError(409, INVESTMENT_HAS_HISTORY)
+
+
 def delete_item(user, item_id):
     """DELETE /items/{id}: apaga um item e, em cascata, os itens que dependem dele.
 
     conta        -> só sem movimentos (como origem ou destino): uma conta com histórico fecha-se ("archived"), não se apaga,
                     para um engano não levar os movimentos dela; apaga também as reservas para metas feitas nela
-    investimento -> também os aportes/resgates, os valores mensais e as reservas para metas feitas nele
+    investimento -> só sem aportes, resgates nem valores mensais (um com histórico fecha-se, como as contas); apaga também
+                    as reservas para metas feitas nele
     crédito      -> também os saldos mensais
     meta         -> também as reservas dela (o dinheiro fica livre)
     (um imóvel não tem filhos; se o crédito associado for apagado, o imóvel fica sem crédito)
@@ -940,9 +963,7 @@ def delete_item(user, item_id):
     if kind == "account":
         refuse_accounts_with_movements(user, {item_id})
     elif kind == "investment":
-        h = hex_of(item_id, "investment")
-        to_delete.update(m["sk"] for m in query_all(user, "IMV_") if m.get("investment_id") == item_id)
-        to_delete.update(v["sk"] for v in query_all(user, f"VAL_{h}_"))
+        refuse_investments_with_history(user, {item_id})
     elif kind == "loan":
         h = hex_of(item_id, "loan")
         to_delete.update(b["sk"] for b in query_all(user, f"LBAL_{h}_"))

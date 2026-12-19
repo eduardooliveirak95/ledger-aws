@@ -847,8 +847,9 @@ table.data tr.year-total td { font-weight: 700; border-top: 1px solid var(--bord
 .check.with-hint { flex-wrap: wrap; }                  /* só as caixas com explicação: as outras quebram o texto ao lado */
 .check .hint { flex-basis: 100%; margin-top: -4px; }   /* a explicação de uma caixa, na linha de baixo */
 /* Contas fechadas: um grupo fechado por baixo do total das contas */
-details.closed-accs > summary { cursor: pointer; padding: 10px 20px 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
-details.closed-accs .list-item { opacity: .75; }
+details.closed-accs > summary, details.closed-invs > summary { cursor: pointer; padding: 10px 20px 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
+details.closed-accs .list-item, details.closed-invs table { opacity: .75; }
+details.closed-invs { border-top: 1px solid var(--border); }   /* os investimentos fechados, por baixo da tabela dos abertos */
 /* "Mais opções" de um formulário: os campos menos usados, fechados até se abrirem (formModal, campos com more) */
 details.more-fields > summary { cursor: pointer; font-size: 14px; font-weight: 600; color: var(--link); list-style: none; }
 details.more-fields > summary::-webkit-details-marker { display: none; }

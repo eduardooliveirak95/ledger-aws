@@ -2251,7 +2251,8 @@ const soldGainText = g => `${g >= 0 ? 'ganho' : 'perda'} de ${eur(Math.abs(g))}`
 // Desenha o separador Investimentos: resumo, 3 gráficos e 2 tabelas. Com um ano escolhido ("Ano"), os cartões e as tabelas são
 // desse ano (investmentPeriod, como no Resumo do ano); os gráficos e a alocação ficam sempre iguais (desde o início, hoje).
 function renderInvestments() {
-  S.invFilter = fillSelect($('#inv-filter'), sortByName(D.investments).map(i => ({ value: i.id, label: i.name })), S.invFilter, 'Carteira completa');
+  // no filtro, todos (os fechados com " (fechado)"): o histórico deles continua a ver-se
+  S.invFilter = fillSelect($('#inv-filter'), investmentOptions([], true), S.invFilter, 'Carteira completa');
   const f = S.invFilter;
   // um ano sem dados (ex.: guardado antes de apagar os aportes, ou mudado à mão) volta ao de hoje
   const years = investmentYears();
@@ -2355,13 +2356,15 @@ function renderInvestments() {
     : `<div class="empty">${byYear ? `Sem aportes nem resgates em ${y}.` : 'Sem aportes ou resgates registados.'}</div>`;
 }
 
-// A tabela dos investimentos de sempre: investido, valor, ganho, a rentabilidade por ano, o peso e o último valor registado
+// A tabela dos investimentos de sempre: investido, valor, ganho, a rentabilidade por ano, o peso e o último valor registado. Os
+// fechados ficam por baixo, num grupo que abre ("Investimentos fechados (n)"), como as contas fechadas
 function renderInvAllTable() {
   const invs = sortByName(D.investments).map(i => ({ i, ...investmentSummary(i.id), annual: annualReturn(i.id) }));
+  const open = invs.filter(x => !x.i.archived), closed = invs.filter(x => x.i.archived);
   const totalValue = invs.reduce((s2, x) => s2 + x.value, 0);
-  $('#inv-table').innerHTML = invs.length ? `<table class="data">
+  const table = list => `<table class="data">
     <thead><tr><th>Investimento</th><th class="num">Investido</th><th class="num">Valor</th><th class="num">Ganho / perda</th><th class="num">%</th><th class="num" title="${ANNUAL_RETURN_TITLE}">Por ano</th><th class="num">Peso</th><th>Último valor</th><th></th></tr></thead>
-    <tbody>${invs.map(x => `<tr>
+    <tbody>${list.map(x => `<tr>
       <td><a href="#" class="li-name" style="color:inherit" data-inv-focus="${esc(x.i.id)}">${esc(x.i.name)}</a><div class="li-sub">${esc(x.i.inv_type)}</div></td>
       <td class="num">${eur(x.invested)}</td>
       <td class="num">${eur(x.value)}</td>
@@ -2371,8 +2374,11 @@ function renderInvAllTable() {
       <td class="num muted">${totalValue > 0 ? Math.round(x.value / totalValue * 100) + '%' : '—'}</td>
       <td class="date">${x.lastValMonth ? monthShort(x.lastValMonth) : '—'}</td>
       <td class="actions">${x.value > 0 ? `<button class="icon-btn" data-sell-inv="${esc(x.i.id)}" aria-label="Simular venda" title="Simular venda">€</button>` : ''}<button class="icon-btn" data-edit-inv="${esc(x.i.id)}" aria-label="Editar">✎</button></td>
-    </tr>`).join('')}</tbody></table>`
-    : `<div class="empty">Ainda não tens investimentos.<br><button class="btn primary" data-action="inv-new">+ Investimento</button></div>`;
+    </tr>`).join('')}</tbody></table>`;
+  $('#inv-table').innerHTML = !invs.length
+    ? `<div class="empty">Ainda não tens investimentos.<br><button class="btn primary" data-action="inv-new">+ Investimento</button></div>`
+    : (open.length ? table(open) : '<div class="empty">Os investimentos estão todos fechados.</div>')
+      + (closed.length ? `<details class="closed-invs"><summary>Investimentos fechados (${closed.length})</summary>${table(closed)}</details>` : '');
 }
 
 // A tabela dos investimentos num ano (investmentPeriod, todos, como a de sempre): o valor no início e no fim, o investido, o
@@ -2390,7 +2396,7 @@ function renderInvYearTable(p, period) {
       <th class="num">${p.current ? 'Hoje' : `Fim de ${p.year}`}</th><th class="num" title="${YEAR_GAIN_TITLE}">Ganho / perda</th>
       <th class="num" title="Rentabilidade no período: ${YEAR_RETURN_TITLE}">No período</th><th></th></tr></thead>
     <tbody>${rows.map(x => `<tr>
-      <td><a href="#" class="li-name" style="color:inherit" data-inv-focus="${esc(x.id)}">${esc(x.name)}</a><div class="li-sub">${esc(x.type)}</div></td>
+      <td><a href="#" class="li-name" style="color:inherit" data-inv-focus="${esc(x.id)}">${esc(x.name)}</a><div class="li-sub">${esc(x.type)}${findById('investments', x.id)?.archived ? ' · fechado' : ''}</div></td>
       ${cells(x)}
       <td class="actions"><button class="icon-btn" data-edit-inv="${esc(x.id)}" aria-label="Editar">✎</button></td>
     </tr>`).join('')}
@@ -2399,23 +2405,40 @@ function renderInvYearTable(p, period) {
     : `<div class="empty">Sem investimentos em ${p.year}.</div>`;
 }
 
-// Formulário de investimento (criar / editar / apagar)
+// Formulário de investimento (criar / editar / fechar / apagar). Como nas contas: um investimento com aportes, resgates ou
+// valores não se apaga, fecha-se ("Investimento fechado", só a 0 €: primeiro regista-se a venda de tudo); fechado, sai dos
+// aportes, do "Atualizar mês" e da tabela dos abertos, mas o histórico fica. Só se apaga um vazio (criado por engano); o servidor
+// recusa também (409).
 function investmentForm(inv = null, after) {
+  const hasHistory = !!inv && investmentHasHistory(inv.id);
+  const value = inv ? investmentSummary(inv.id).value : 0;
+  const reserved = inv ? reservedTotal({ sourceId: inv.id, upTo: '9999-12-31' }) : 0;
   formModal({
     title: inv ? 'Editar investimento' : 'Novo investimento',
-    values: inv || { inv_type: 'ETF' },
+    values: inv ? { ...inv, archived: !!inv.archived } : { inv_type: 'ETF' },
     fields: [
       { name: 'name', label: 'Nome', type: 'text', required: true, placeholder: 'ex.: ETF Mundial, PPR, Bitcoin' },
       { name: 'inv_type', label: 'Tipo', type: 'select', options: INVESTMENT_TYPES, required: true },
       { name: 'notes', label: 'Notas', type: 'textarea', placeholder: 'Corretora, objetivo, etc.' },
+      ...(inv ? [{ name: 'archived', label: 'Investimento fechado', type: 'check',
+        hint: 'Já vendeste tudo: deixa de aparecer nos aportes e no "Atualizar mês", mas o histórico fica e continua a contar nos '
+          + 'gráficos e no Resumo do ano. Só se fecha a 0 €.'
+          + (hasHistory ? ' Um investimento com aportes ou valores não se apaga: fecha-se.' : '')
+          + (reserved > 0 && !inv.archived ? ` Tem ${eur(reserved)} reservados para metas: tira-os ou passa-os para outro sítio nas metas.` : '') }] : []),
     ],
     onSubmit: async v => {
-      const res = await saveItems([{ kind: 'investment', id: inv?.id, ...v }]);
-      toast(inv ? 'Investimento atualizado' : 'Investimento criado');
+      const closing = !!v.archived && !inv?.archived;
+      if (closing && value >= 0.005) {
+        throw new Error(`Ainda vale ${eur(value)}: para o fechar, regista primeiro a venda de tudo ("+ Aporte / Resgate", um resgate) `
+          + 'e, se ainda sobrar valor, o valor 0 no "Atualizar mês".');
+      }
+      // o archived vai sempre (antes não ia, e gravar o investimento reabria-o)
+      const res = await saveItems([{ kind: 'investment', id: inv?.id, name: v.name, inv_type: v.inv_type, notes: v.notes, archived: !!v.archived }]);
+      toast(!inv ? 'Investimento criado' : closing ? 'Investimento fechado' : inv.archived && !v.archived ? 'Investimento reaberto' : 'Investimento atualizado');
       if (after) setTimeout(() => after(res.saved[0]), 50);
     },
-    danger: inv && { label: 'Apagar investimento', onClick: async () => {
-      if (await confirmDialog(`Apagar <b>${esc(inv.name)}</b> com todos os aportes, resgates e valores mensais?${reservationsNote(inv.id)} Só dá para anular nos segundos a seguir.`)) {
+    danger: inv && !hasHistory && { label: 'Apagar investimento', onClick: async () => {
+      if (await confirmDialog(`Apagar <b>${esc(inv.name)}</b>?${reservationsNote(inv.id)} Só dá para anular nos segundos a seguir.`)) {
         try { await removeItem(inv.id, 'Investimento apagado'); } catch (e) { toast(e.message, true); }
       }
     } },
@@ -2424,11 +2447,16 @@ function investmentForm(inv = null, after) {
 
 // Formulário de um aporte ou resgate
 function invMoveForm(mv = null) {
-  if (!D.investments.length) { toast('Primeiro cria um investimento'); return investmentForm(null, () => invMoveForm()); }
-  const opts = sortByName(D.investments).map(i => ({ value: i.id, label: i.name }));
+  // só os abertos (mais o do aporte que se edita): num fechado já não se põe nem tira dinheiro
+  const opts = investmentOptions([mv?.investment_id]);
+  if (!opts.length) {
+    toast(D.investments.length ? 'Os investimentos estão todos fechados: cria um novo' : 'Primeiro cria um investimento');
+    return investmentForm(null, () => invMoveForm());
+  }
+  const open = opts.find(o => o.value === S.invFilter);
   formModal({
     title: mv ? 'Editar operação' : 'Aporte / resgate',
-    values: mv ? { ...mv } : { move: 'contribution', date: todayISO(), investment_id: S.invFilter || opts[0].value, amount: '' },
+    values: mv ? { ...mv } : { move: 'contribution', date: todayISO(), investment_id: open ? open.value : opts[0].value, amount: '' },
     fields: [
       { name: 'move', label: 'Operação', type: 'seg', required: true, options: [{ value: 'contribution', label: 'Aporte (pus dinheiro)' }, { value: 'withdrawal', label: 'Resgate (tirei dinheiro)' }] },
       { name: 'investment_id', label: 'Investimento', type: 'select', options: opts, required: true },
@@ -2467,10 +2495,12 @@ function investmentMonthGrid() {
 
   const renderRows = () => {
     const m = $('#ig-month', body).value || thisMonth();
-    $('#ig-rows', body).innerHTML = sortByName(D.investments).map(i => {
+    const invs = monthGridInvestments(m);   // os abertos e os fechados com algo nesse mês (para o poder corrigir)
+    if (!invs.length) { $('#ig-rows', body).innerHTML = '<tr><td colspan="4" class="muted">Nesse mês não há investimentos abertos.</td></tr>'; return; }
+    $('#ig-rows', body).innerHTML = invs.map(i => {
       const cur = valuationFor(i.id, m), prev = lastValuationBefore(i.id, m);
       return `<tr data-id="${esc(i.id)}">
-        <td>${esc(i.name)}<div class="li-sub">${esc(i.inv_type)}</div></td>
+        <td>${esc(i.name)}<div class="li-sub">${esc(i.inv_type)}${i.archived ? ' · fechado' : ''}</div></td>
         <td class="num">${eur(investedUpTo(i.id, m))}</td>
         <td><input data-f="move" inputmode="decimal" placeholder="0"></td>
         <td><input data-f="value" inputmode="decimal" value="${numInput(cur?.value)}" placeholder="${prev ? 'antes: ' + eurShort(prev.value) : 'ex.: 1 234,56'}"></td>
@@ -2489,7 +2519,7 @@ function investmentMonthGrid() {
         const err = $('#ig-err', body);
         if (!m) return (err.textContent = 'Escolhe o mês');
         const items = [], deletes = [];
-        for (const tr of $$('#ig-rows tr', body)) {
+        for (const tr of $$('#ig-rows tr[data-id]', body)) {   // (sem a linha "não há investimentos abertos")
           const id = tr.dataset.id;
           const mvRaw = $('[data-f=move]', tr).value.trim(), valRaw = $('[data-f=value]', tr).value.trim();
           if (mvRaw) {

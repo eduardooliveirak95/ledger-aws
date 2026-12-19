@@ -225,6 +225,24 @@ test('simular a venda: o custo é a parte do investido, o imposto só sobre o ga
   assert.equal(run('averageCost(id)', { id: INV }), 1000);
 });
 
+test('investimentos fechados: saem dos aportes e do "Atualizar mês"; com histórico não se apagam', () => {
+  const INV2 = id('INV', 2), INV3 = id('INV', 3);
+  const inv = (invId, name, archived = false) => ({ id: invId, kind: 'investment', name, inv_type: 'ETF', archived });
+  const mv = (n, invId, date, move, amount) => ({ id: `IMV_${date}_` + '0'.repeat(11) + n, kind: 'inv_move', investment_id: invId, date, move, amount });
+  load({ investments: [inv(INV, 'Bolsa'), inv(INV2, 'Antigo', true), inv(INV3, 'Vazio')],
+    inv_moves: [mv(1, INV2, '2025-03-05', 'contribution', 1000), mv(2, INV2, '2026-08-10', 'withdrawal', 1200)],
+    valuations: [{ id: `VAL_${INV.slice(4)}_2026-09`, kind: 'valuation', investment_id: INV, month: '2026-09', value: 10 }] });
+  // nos aportes, só os abertos (e o do aporte que se edita, com " (fechado)"); no filtro, todos
+  assert.deepEqual(run('investmentOptions()'), [{ value: INV, label: 'Bolsa' }, { value: INV3, label: 'Vazio' }]);
+  assert.deepEqual(run('investmentOptions([id])', { id: INV2 }).map(o => o.label), ['Antigo (fechado)', 'Bolsa', 'Vazio']);
+  assert.deepEqual(run('investmentOptions([], true)').map(o => o.value), [INV2, INV, INV3]);
+  // no "Atualizar mês", os abertos e um fechado só no mês em que tem um aporte, um resgate ou um valor
+  assert.deepEqual(run('monthGridInvestments("2026-09").map(i => i.name)'), ['Bolsa', 'Vazio']);
+  assert.deepEqual(run('monthGridInvestments("2026-08").map(i => i.name)'), ['Antigo', 'Bolsa', 'Vazio']);
+  // com aportes, resgates ou valores há histórico (não se apaga); vazio, não
+  assert.deepEqual(['INV', 'INV2', 'INV3'].map(k => run(`investmentHasHistory(${k})`, { INV, INV2, INV3 })), [true, true, false]);
+});
+
 test('simulador do futuro: começa com as contas e os investimentos de hoje e com a poupança média dos meses completos', () => {
   load({
     accounts: [account(ACC1, 1000)],

@@ -141,7 +141,8 @@ def test_invalid_items_are_rejected(table, bad):
 
 
 def test_deleting_parents_cascades(table):
-    """Apagar investimento e crédito apaga também aportes, valores e saldos ligados; uma conta só se apaga sem movimentos."""
+    """Apagar um crédito apaga também os saldos ligados; uma conta só se apaga sem movimentos e um investimento sem aportes,
+    resgates nem valores (os dois fecham-se: "archived")."""
     s = save([{"kind": "account", "name": "A", "opening_balance": 0, "opening_date": "2026-01-01"},
               {"kind": "investment", "name": "ETF"},
               {"kind": "loan", "name": "Casa", "principal": 1000, "start_date": "2020-01-01"}])["saved"]
@@ -168,8 +169,33 @@ def test_deleting_parents_cascades(table):
     status, body = call("POST /items", body={"items": [], "delete": [other, tx_other]})
     assert status == 200 and sorted(body["deleted"]) == sorted([other, tx_other])
     other = save([{"kind": "account", "name": "B", "opening_balance": 0, "opening_date": "2026-01-01"}])["saved"][0]["id"]
-    # sem movimentos, apaga-se
+    # o investimento tem um aporte e um valor: não se apaga (fecha-se), nem pelo POST /items; só o aporte no mesmo pedido não
+    # chega (o valor fica); com os dois, sim
+    status, body = call("DELETE /items/{id}", path={"id": inv})
+    assert status == 409 and "Investimento fechado" in body["detail"]
     _, d = call("GET /data")
+    move, val = d["inv_moves"][0]["id"], d["valuations"][0]["id"]
+    assert call("POST /items", body={"items": [], "delete": [inv]})[0] == 409
+    assert call("POST /items", body={"items": [], "delete": [inv, move]})[0] == 409
+    _, d = call("GET /data")
+    assert len(d["investments"]) == 1 and len(d["inv_moves"]) == 1 and len(d["valuations"]) == 1
+    status, body = call("POST /items", body={"items": [], "delete": [inv, move, val]})
+    assert status == 200 and sorted(body["deleted"]) == sorted([inv, move, val])
+    # só com um aporte (sem valores) também não; e só com um valor também não
+    only_move = save([{"kind": "investment", "name": "Só aporte"}])["saved"][0]["id"]
+    save([{"kind": "inv_move", "date": "2026-02-02", "investment_id": only_move, "move": "contribution", "amount": 5}])
+    assert call("DELETE /items/{id}", path={"id": only_move})[0] == 409
+    only_val = save([{"kind": "investment", "name": "Só valor"}])["saved"][0]["id"]
+    save([{"kind": "valuation", "investment_id": only_val, "month": "2026-02", "value": 7}])
+    assert call("DELETE /items/{id}", path={"id": only_val})[0] == 409
+    _, d = call("GET /data")
+    status, _ = call("POST /items", body={"items": [], "delete": [only_move, only_val] + [x["id"] for x in d["inv_moves"] + d["valuations"]]})
+    assert status == 200
+    # fechado, fica guardado (e reabre-se ao gravar sem ele)
+    inv = save([{"kind": "investment", "name": "ETF", "archived": True}])["saved"][0]["id"]
+    _, d = call("GET /data")
+    assert d["investments"][0]["archived"] is True
+    # sem movimentos, apaga-se
     for t in d["transactions"]:
         assert call("DELETE /items/{id}", path={"id": t["id"]})[0] == 200
     for pid in (acc, other, inv, loan):
@@ -194,16 +220,18 @@ def test_saving_deleted_items_again_restores_them_with_the_same_ids(table):
     assert back["id"] == gasto["id"] and back["due"] == 60 and back["tags"] == ["amigos"]
     _, d = call("GET /data")
     assert {t["id"]: t.get("refund_of") for t in d["transactions"]} == {gasto["id"]: None, mbway["id"]: gasto["id"]}
-    # um investimento com os aportes e os valores dele (cascata): tudo de volta, com os mesmos ids
+    # um investimento vazio com uma reserva para uma meta (cascata): tudo de volta, com os mesmos ids (um com aportes ou valores
+    # já não se apaga: ver test_deleting_parents_cascades)
     inv = save([{"kind": "investment", "name": "ETF", "inv_type": "ETF"}])["saved"][0]
-    kids = save([{"kind": "inv_move", "date": "2026-01-04", "investment_id": inv["id"], "move": "contribution", "amount": 100},
-                 {"kind": "valuation", "investment_id": inv["id"], "month": "2026-01", "value": 101}])["saved"]
+    goal = save([{"kind": "goal", "name": "Férias", "target": 1000, "source": "reserve"}])["saved"][0]
+    kid = save([{"kind": "reservation", "goal_id": goal["id"], "source_id": inv["id"], "move": "reserve", "amount": 50,
+                 "date": "2026-01-04"}])["saved"][0]
     _, body = call("DELETE /items/{id}", path={"id": inv["id"]})
-    assert sorted(body["deleted"]) == sorted([inv["id"]] + [k["id"] for k in kids])
-    saved = save([inv, *kids])["saved"]
+    assert sorted(body["deleted"]) == sorted([inv["id"], kid["id"]])
+    saved = save([inv, kid])["saved"]
     assert sorted(x["id"] for x in saved) == sorted(body["deleted"])
     _, d = call("GET /data")
-    assert [i["id"] for i in d["investments"]] == [inv["id"]] and len(d["inv_moves"]) == 1 and d["valuations"][0]["value"] == 101
+    assert [i["id"] for i in d["investments"]] == [inv["id"]] and d["reservations"][0]["source_id"] == inv["id"]
 
 
 def test_loan_balance_keeps_payment_and_extra(table):

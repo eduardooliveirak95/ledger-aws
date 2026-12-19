@@ -3,8 +3,8 @@
 // voltar e o F5, sair e entrar e uma conta sem admin; no PC, também os formulários dos movimentos e das contas (categoria
 // sugerida, "Mais opções", apagar e "Anular", contas fechadas), o acesso anterior, o fecho do mês, a página inicial à medida e o
 // registo rápido; nas duas larguras, o número de coisas por ver, a grelha do período e o que fica escolhido nos Movimentos depois
-// de um F5, e os Investimentos num ano (Ano / Sempre, as setas, a grelha dos anos e o F5). Um erro de JavaScript também conta
-// como falha.
+// de um F5, e os Investimentos num ano (Ano / Sempre, as setas, a grelha dos anos e o F5); no PC, os investimentos fechados.
+// Um erro de JavaScript também conta como falha.
 //
 // Uso:  node tests/app.e2e.cjs [--out <pasta das capturas>]
 // Sai com 0 se tudo passou e com 1 se alguma verificação falhou. Precisa do Node, do Python 3 (serve os ficheiros do site) e do
@@ -1090,6 +1090,108 @@ async function runInvYear(browser, label, viewport, SITE) {
   await page.close();
 }
 
+// ── investimentos fechados (no PC): com histórico não se apagam; só se fecham a 0 €; fechados, saem das listas ──
+async function runInvClose(browser, SITE) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+  const { data, posts } = await setup(page, true, 'investimentos fechados');
+  // um investimento já todo vendido (1000 € postos e 1100 € tirados: vale 0 €) e um criado por engano, sem nada
+  const VENDIDO = 'INV_' + hex(3), ENGANO = 'INV_' + hex(4);
+  data.investments.push({ id: VENDIDO, kind: 'investment', name: 'Ações vendidas', inv_type: 'Ações', notes: '', archived: false },
+    { id: ENGANO, kind: 'investment', name: 'Criado por engano', inv_type: 'ETF', notes: '', archived: false });
+  data.inv_moves.push({ id: `IMV_${day(12, 3)}_${hex(993)}`, kind: 'inv_move', investment_id: VENDIDO, date: day(12, 3), move: 'contribution',
+    amount: 1000, description: '', approx: false },
+  { id: `IMV_${day(1, 3)}_${hex(994)}`, kind: 'inv_move', investment_id: VENDIDO, date: day(1, 3), move: 'withdrawal', amount: 1100,
+    description: 'Venda', approx: false });
+  await page.goto(SITE + '/');
+  await login(page);
+  await sideClick(page, false, '.side-link[data-go="inv"]');
+  const toastText = () => page.textContent('#toast');
+  const closedBox = page.locator('#modal label', { hasText: 'Investimento fechado' });
+
+  // com aportes e valores: sem "Apagar"; fechar a valer mais de 0 € não deixa (diz o que fazer primeiro)
+  await page.click(`[data-edit-inv="${ETF}"]`);
+  await pause(page, 300);
+  const noDelete = !(await page.locator('#modal-footer button', { hasText: 'Apagar investimento' }).count());
+  await closedBox.click();
+  const before = posts.length;
+  await page.click('#modal-footer button[type=submit]');
+  await pause(page, 400);
+  const err = await page.textContent('#modal .form-error');
+  await shot(page, 'investimentos-fechar-com-valor');
+  check('investimentos: com histórico não há "Apagar"; fechar a valer mais de 0 € pede primeiro a venda de tudo', noDelete &&
+    /^Ainda vale .+ regista primeiro a venda de tudo/.test(err) && posts.length === before && await visible(page, '#modal'), err);
+  await page.keyboard.press('Escape');
+  await pause(page, 300);
+
+  // a 0 €, fecha-se: vai para "Investimentos fechados", sai dos aportes e do "Atualizar mês"; no filtro fica, com "(fechado)"
+  await page.click(`[data-edit-inv="${VENDIDO}"]`);
+  await pause(page, 300);
+  await closedBox.click();
+  await page.click('#modal-footer button[type=submit]');
+  await pause(page, 600);
+  const saved = posts.at(-1).items[0];
+  const after = await page.evaluate(v => ({ open: [...document.querySelectorAll('#inv-table > table .li-name')].map(a => a.textContent),
+    summary: $('#inv-table details.closed-invs > summary')?.textContent,
+    closed: [...document.querySelectorAll('#inv-table details.closed-invs .li-name')].map(a => a.textContent),
+    filter: [...$('#inv-filter').options].find(o => o.value === v)?.textContent }), VENDIDO);
+  check('investimentos: a 0 € fecha-se e passa para "Investimentos fechados"', saved.id === VENDIDO && saved.archived === true &&
+    (await toastText()).startsWith('Investimento fechado') && !after.open.includes('Ações vendidas') &&
+    after.summary === 'Investimentos fechados (1)' && after.closed.join() === 'Ações vendidas' && after.filter === 'Ações vendidas (fechado)',
+    JSON.stringify(after));
+  await page.click('#tab-inv [data-action="imv-new"]');
+  await pause(page, 300);
+  const moveOpts = await page.$$eval('#modal select option', os => os.map(o => o.textContent));
+  await page.keyboard.press('Escape');
+  await pause(page, 300);
+  await page.click('#tab-inv [data-action="inv-month"]');
+  await pause(page, 300);
+  const gridRows = await page.$$eval('#ig-rows tr', trs => trs.map(t => t.dataset.id));
+  await page.keyboard.press('Escape');
+  await pause(page, 300);
+  check('investimentos: o fechado sai dos aportes e do "Atualizar mês"', moveOpts.length > 0 && !moveOpts.some(o => o.startsWith('Ações vendidas')) &&
+    gridRows.length > 0 && !gridRows.includes(VENDIDO), JSON.stringify({ moveOpts, gridRows }));
+
+  // um vazio apaga-se (com "Anular")
+  await page.click(`[data-edit-inv="${ENGANO}"]`);
+  await pause(page, 300);
+  await page.locator('#modal-footer button', { hasText: 'Apagar investimento' }).click();
+  await pause(page, 300);
+  await page.click('#modal-footer button.primary');
+  await pause(page, 500);
+  check('investimentos: um vazio apaga-se, com "Anular"', !data.investments.some(i => i.id === ENGANO) &&
+    (await toastText()).startsWith('Investimento apagado'));
+
+  // reabrir: volta à tabela dos abertos
+  await page.locator('#inv-table details.closed-invs > summary').click();
+  await page.locator('#inv-table details.closed-invs').scrollIntoViewIfNeeded();
+  await shot(page, 'investimentos-fechados');
+  await page.click(`[data-edit-inv="${VENDIDO}"]`);
+  await pause(page, 300);
+  await closedBox.click();
+  await page.click('#modal-footer button[type=submit]');
+  await pause(page, 600);
+  const reopened = await page.evaluate(() => ({ open: [...document.querySelectorAll('#inv-table > table .li-name')].map(a => a.textContent),
+    closed: !!$('#inv-table details.closed-invs') }));
+  check('investimentos: desmarcar reabre', posts.at(-1).items[0].archived === false && (await toastText()).startsWith('Investimento reaberto') &&
+    reopened.open.includes('Ações vendidas') && !reopened.closed, JSON.stringify(reopened));
+  check('investimentos fechados: sem scroll horizontal', await noHorizontalScroll(page));
+  // com todos fechados (só nesta página), o "Atualizar mês" diz que não há abertos e o "Guardar mês" não rebenta
+  await page.evaluate(() => { D.investments.forEach(i => { i.archived = true; }); });
+  await page.click('#tab-inv [data-action="inv-month"]');
+  await pause(page, 300);
+  // num mês sem nada (os fechados com algo nesse mês aparecem, para o poder corrigir)
+  await page.fill('#ig-month', `${Number(monthsAgo(0).slice(0, 4)) - 3}-01`);
+  await page.dispatchEvent('#ig-month', 'change');
+  await pause(page, 200);
+  const noneOpen = await page.textContent('#ig-rows');
+  await page.locator('#modal-footer button', { hasText: 'Guardar mês' }).click();
+  await pause(page, 300);
+  check('investimentos: todos fechados, o "Atualizar mês" diz que não há abertos e não há nada para guardar',
+    noneOpen.includes('Nesse mês não há investimentos abertos') && (await page.textContent('#ig-err')) === 'Não há nada para guardar', noneOpen);
+  await page.keyboard.press('Escape');
+  await page.close();
+}
+
 // ── servidor local com os ficheiros do site ──
 const freePort = () => new Promise(res => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
 async function waitFor(url, ms = 10000) {
@@ -1118,6 +1220,7 @@ async function waitFor(url, ms = 10000) {
     await runPeriod(browser, 'período (telemóvel)', { width: 390, height: 844 }, SITE);
     await runInvYear(browser, 'investimentos no ano (pc)', { width: 1280, height: 860 }, SITE);
     await runInvYear(browser, 'investimentos no ano (telemóvel)', { width: 390, height: 844 }, SITE);
+    await runInvClose(browser, SITE);
     await runNonAdmin(browser, SITE);
   } catch (e) {
     check('o teste chegou ao fim', false, e.message.split('\n')[0]);
