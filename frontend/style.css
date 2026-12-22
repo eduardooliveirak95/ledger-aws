@@ -1195,5 +1195,14 @@ table.grid-edit .num { font-stretch: var(--num-stretch); text-align: right; colo
   .year-report .stat:nth-child(n+3) { border-top: 0; }
   .year-report .stat { padding: 12px 14px; }
   .year-report .stat-value { font-size: 17px; }
-  .year-report table.data th, .year-report table.data td { padding: 6px 10px; font-size: 11px; }
+  .year-report table.data th, .year-report table.data td { padding: 5px 10px; font-size: 11px; }
+  /* "De onde veio o crescimento" com cada parte numa linha e as barras do "Mês a mês" mais baixas: as duas secções, que não se
+     partem, cabem na mesma folha A4 (senão a primeira ficava sozinha numa página quase em branco) */
+  .year-report .growth .diff-row { grid-template-columns: minmax(0, 4fr) minmax(40px, 1fr) minmax(90px, auto); padding: 3px 0; }
+  .year-report .diff-name { font-size: 11px; line-height: 1.4; }
+  .year-report .diff-name > * { display: inline; margin-right: 6px; }
+  .year-report .diff-row .li-name, .year-report .diff-row .num, .year-report .diff-edge { font-size: 12px; }
+  .year-report .diff-row .li-sub { font-size: 11px; }
+  .year-report .diff-edge { padding: 5px 0; }
+  .year-bars { height: 100px; }
 }

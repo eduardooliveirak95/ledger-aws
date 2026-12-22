@@ -1501,6 +1501,26 @@ async function runReasons(browser, label, viewport, SITE) {
   check(`${label}: Resumo do ano com o crescimento, sem scroll horizontal`, await noHorizontalScroll(page));
   await page.locator('#year-growth').scrollIntoViewIfNeeded();
   await shot(page, `${prefix}-ano-crescimento`);
+  // no papel (A4 com margens de 12 mm: 703 × 1032 px), a secção cabe com o "Mês a mês" na mesma folha, mesmo com as 7 partes;
+  // se não coubesse, ficava sozinha numa página quase em branco
+  if (!mobile) {
+    await page.evaluate(ano => {
+      const loan = D.loans[0], home = D.properties[0], bal = { kind: 'loan_balance', payment: 0, extra: 0 };
+      D.loans.push({ ...loan, id: 'LOAN_a1', name: 'Antigo', principal: 9000, start_date: `${ano - 3}-01-10` }, { ...loan, id: 'LOAN_a2', name: 'Novo', principal: 5000, start_date: `${ano}-08-10` });
+      D.loan_balances.push({ ...bal, id: `LBAL_a1_${ano}-09`, loan_id: 'LOAN_a1', month: `${ano}-09`, balance: 6000 });
+      D.properties.push({ ...home, id: 'PROP_a1', name: 'Terreno', value: 8000, purchase_price: 8000, purchase_date: `${ano}-08-10`, loan_id: '' });
+      renderAll();
+    }, Y);
+    await page.setViewportSize({ width: 703, height: 1032 });
+    await page.emulateMedia({ media: 'print' });
+    const paper = await page.evaluate(() => {
+      const g = $('#year-growth'), m = g.nextElementSibling;
+      return { parts: g.querySelectorAll('.diff-row').length, next: m.querySelector('.panel-title').textContent, height: Math.round(m.getBoundingClientRect().bottom - g.getBoundingClientRect().top) };
+    });
+    check(`${label}: no PDF, o crescimento com as 7 partes cabe na folha do "Mês a mês"`, paper.parts === 7 && paper.next === 'Mês a mês' && paper.height <= 1032, JSON.stringify(paper));
+    await page.emulateMedia({ media: null });
+    await page.setViewportSize(viewport);
+  }
   await page.evaluate(() => { D.valuations[0].value = 1; D.properties = []; D.loans = []; D.transactions = D.transactions.filter(t => t.direction === 'out'); renderAll(); });
   r = await rows('#year-growth');
   check(`${label}: num ano em que desceu, os textos e as cores dizem isso`, (await text('#year-growth .panel-title')) === 'Porque é que o património desceu'
