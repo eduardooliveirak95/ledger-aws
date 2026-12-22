@@ -816,6 +816,108 @@ table.budget-edit td.budget-cap { width: 240px; }
 .year-share span { width: 34px; text-align: right; font-size: 12px; color: var(--muted); }
 table.data tr.year-total td { font-weight: 700; border-top: 1px solid var(--border2); }
 .year-note { margin: 12px 20px 14px; }
+/* Mapa do ano (yearMapPanel): um calendário pequeno por mês, com um quadradinho por dia. A cor é a dos gastos (--series-2), mais
+   forte quanto mais se gastou: quatro passos da mesma cor, misturada com o fundo, que servem no tema claro e no escuro */
+.ymap { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px 20px; padding: 8px 20px 4px; }
+.ymap-name { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 5px; }
+.ymap-month.later { opacity: .5; }
+.ymap-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.ymap-day { display: block; width: 100%; aspect-ratio: 1; padding: 0; border: 0; border-radius: 4px; background: var(--ymap, transparent); }
+button.ymap-day { cursor: pointer; }
+button.ymap-day:hover { outline: 2px solid var(--text); outline-offset: 0; }
+button.ymap-day:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+.ymap-day.l0 { --ymap: var(--bg); }
+.ymap-day.l1 { --ymap: color-mix(in srgb, var(--series-2) 26%, var(--surface)); }
+.ymap-day.l2 { --ymap: color-mix(in srgb, var(--series-2) 50%, var(--surface)); }
+.ymap-day.l3 { --ymap: color-mix(in srgb, var(--series-2) 76%, var(--surface)); }
+.ymap-day.l4 { --ymap: color-mix(in srgb, var(--series-2) 84%, var(--text)); }
+.ymap-day.none, .ymap-day.later { border: 1px dashed var(--border); }   /* antes do primeiro movimento e o que ainda não chegou */
+.ymap-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 12px 20px 0; font-size: 12px; color: var(--muted); }
+.ymap-legend span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.ymap-legend .ymap-day { width: 12px; border-radius: 3px; }
+
+/* O nome de uma categoria que abre a janela dela (catLink): parece texto, com um sublinhado leve a dizer que se carrega */
+.cat-link {
+  padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+  text-decoration: underline; text-decoration-color: var(--border2); text-decoration-thickness: 1px; text-underline-offset: 4px;
+}
+.cat-link:hover { color: var(--link); text-decoration-color: currentColor; }
+.cat-link:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; border-radius: 4px; }
+#chart-mov-cat { cursor: pointer; }
+/* A janela de uma categoria (categoryModal): os números, os 12 meses e, lado a lado, onde se gasta mais e os maiores movimentos */
+.cat-window { display: flex; flex-direction: column; gap: 16px; }
+.cat-nums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 16px; font-size: 13px; }
+.cat-nums > div { display: flex; flex-direction: column; gap: 2px; }
+.cat-nums b { font-size: 18px; font-weight: var(--num-weight); font-stretch: var(--num-stretch); }
+.cat-window .chart-box { height: 210px; }
+.cat-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 28px; }
+.mini-title { font-size: 14px; font-weight: 700; margin-bottom: 8px; }
+.cat-place { margin-bottom: 12px; }
+.cat-place-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 5px; }
+.cat-place .li-name { min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
+.cat-place .progress { height: 6px; }
+.cat-place .progress > div { background: var(--series-2); }
+/* Um movimento numa lista de uma janela (moveRow): na de uma categoria e na de um dia */
+.mini-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+.mini-row:last-child { border-bottom: 0; }
+.mini-main { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mini-row .li-name { font-size: 14px; }
+.mini-row .num, .cat-place .num { flex: none; font-weight: var(--num-weight); font-stretch: var(--num-stretch); white-space: nowrap; }
+.mini-row .icon-btn { flex: none; }
+
+/* Retrospetiva do ano: o cartão da página inicial (de 15 de dezembro a 31 de janeiro) e os ecrãs, num <dialog> com as cores do
+   painel do património líquido. No telemóvel ocupa o ecrã todo (ver o fim). */
+.story-card { display: flex; align-items: center; gap: 14px; padding: 14px 12px 14px 20px; margin-top: 16px; }
+.story-card .ico { flex: none; }
+.story-card-text { flex: 1; min-width: 0; }
+.story { width: 440px; max-width: 100vw; height: 680px; max-height: calc(100dvh - 32px); margin: auto; padding: 0; border: 0; border-radius: var(--radius-lg);
+  background: var(--band); color: var(--band-text); overflow: hidden; }
+.story::backdrop { background: var(--overlay); }
+.story-box { height: 100%; display: flex; flex-direction: column; padding: 18px 26px 22px; }
+.story-top { display: flex; align-items: center; gap: 12px; }
+.story-marks { flex: 1; display: flex; gap: 4px; }
+.story-marks span { flex: 1; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--band-text) 24%, transparent); }
+.story-marks .on { background: var(--accent); }
+.story-close { width: 36px; height: 36px; margin-right: -8px; border: 0; border-radius: 8px; background: none; color: var(--band-text); font-size: 16px; cursor: pointer; }
+.story-close:hover { background: var(--band-track); }
+.story-screen { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; container-type: inline-size; cursor: pointer; }
+.story-in { margin: auto 0; padding: 16px 0; display: flex; flex-direction: column; gap: 14px; animation: story-in .28s ease-out; }
+@keyframes story-in { from { opacity: 0; transform: translateY(10px); } }
+@media (prefers-reduced-motion: reduce) { .story-in { animation: none; } }
+.story-kicker { font-size: 17px; font-weight: 650; color: var(--band-muted); }
+.story-big { font-family: var(--font-title); font-size: min(58px, 152cqi / var(--chars, 8)); font-weight: 750; font-stretch: 116%; letter-spacing: -.025em; line-height: 1.05;
+  overflow-wrap: anywhere; }
+.story-big.money { white-space: nowrap; }
+.story p { font-size: 17px; line-height: 1.5; }
+.story p b { font-weight: 700; }
+.story .story-small { font-size: 13px; color: var(--band-muted); }
+.story-line { width: 100%; margin-top: 10px; overflow: visible; }
+.story-line polyline { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+.story-line circle { fill: var(--accent); }
+.story-bars { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 5px; height: 130px; margin-top: 10px; }
+.story-bar { display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; font-size: 11px; color: var(--band-muted); text-align: center; }
+.story-bar i { display: block; border-radius: 3px 3px 0 0; background: color-mix(in srgb, var(--band-text) 34%, transparent); }
+.story-bar span { margin-top: 5px; }
+.story-bar.best { color: var(--band-text); font-weight: 700; }
+.story-bar.best i, .story-top3 .best i { background: var(--accent); }
+.story-top3 { display: flex; flex-direction: column; gap: 12px; margin-top: 10px; }
+.story-top3 > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 5px 12px; font-size: 15px; }
+.story-top3 i { display: block; height: 10px; border-radius: 3px; background: color-mix(in srgb, var(--band-text) 34%, transparent); }
+.story-top3 > div::after { content: ''; order: 1; flex-basis: 100%; height: 0; }
+.story-top3 i { order: 2; }
+.story-list { display: flex; flex-direction: column; }
+.story-list > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--band-track); font-size: 15px; }
+.story-list dt { color: var(--band-muted); }
+.story-list dd { font-weight: var(--num-weight); font-stretch: var(--num-stretch); text-align: right; }
+.story-nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 14px; }
+.story-count { font-size: 13px; color: var(--band-muted); }
+.story-btn { min-height: 44px; padding: 8px 16px; border: 1px solid color-mix(in srgb, var(--band-text) 40%, transparent); border-radius: var(--radius-sm);
+  background: none; color: var(--band-text); font-size: 14px; font-weight: 650; cursor: pointer; }
+.story-btn:hover { background: var(--band-track); }
+.story-btn:disabled { opacity: .35; cursor: default; }
+.story-btn.full { margin-top: 6px; background: var(--band-text); color: var(--band); border-color: var(--band-text); }
+.story-again { min-height: 36px; border: 0; background: none; color: var(--band-text); font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.story button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ── FORMULÁRIOS / JANELAS ─────────────────── */
 .modal-overlay {
@@ -1027,6 +1129,15 @@ table.grid-edit .num { font-stretch: var(--num-stretch); text-align: right; colo
   .year-bar { gap: 2px; }
   .year-bar span { width: 42%; }
   .year-share { min-width: 0; }
+  .ymap { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 6px 16px 4px; }
+  .ymap-month.later { display: none; }   /* os meses que ainda não chegaram */
+  .ymap-legend { padding: 12px 16px 0; }
+  .cat-nums { grid-template-columns: 1fr 1fr; }
+  .cat-cols { grid-template-columns: minmax(0, 1fr); }
+  .story-card { flex-wrap: wrap; padding: 14px 10px 14px 16px; }   /* o botão passa para baixo do texto */
+  .story-card .btn { order: 1; flex-basis: 100%; margin-right: 6px; }
+  .story { width: 100vw; height: 100dvh; max-height: none; border-radius: 0; }
+  .story-box { padding: 14px 20px 18px; }
   .year-share .progress { display: none; }   /* categorias: só a percentagem do peso, para a tabela caber melhor */
 }
 
@@ -1037,7 +1148,7 @@ table.grid-edit .num { font-stretch: var(--num-stretch); text-align: right; colo
   @page { margin: 12mm; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }   /* as barras e as cores saem no papel */
   body { background: var(--surface); padding-left: 0; }
-  .sidebar, .mobile-bar, .side-overlay, .loading-bar, .toast, .modal-overlay, .no-print { display: none !important; }
+  .sidebar, .mobile-bar, .side-overlay, .loading-bar, .toast, .modal-overlay, .story, .no-print { display: none !important; }
   .main { max-width: none; padding: 0; }
   .panel, .stats { border: 1px solid var(--border); }   /* no papel branco, os painéis brancos precisam de contorno */
   .table-wrap { max-height: none; overflow: visible; }
@@ -1050,6 +1161,10 @@ table.grid-edit .num { font-stretch: var(--num-stretch); text-align: right; colo
   .year-report > * + * { margin-top: 12px; }
   .year-section { break-inside: avoid; }   /* cada secção numa página só, quando cabe (as maiores partem-se na mesma) */
   .year-report .stats { grid-template-columns: repeat(4, 1fr); }
+  .ymap { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px 14px; }
+  .ymap-month { break-inside: avoid; }
+  .ymap-month.later { display: block; }
+  .cat-link { text-decoration: none; }
   .year-report .stat:nth-child(2n+1) { border-left: 1px solid var(--border); }   /* 4 lado a lado, mesmo numa folha estreita */
   .year-report .stat:first-child { border-left: 0; }
   .year-report .stat:nth-child(n+3) { border-top: 0; }

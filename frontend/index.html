@@ -46,6 +46,7 @@
   <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
   <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m15.5 15.5 4.5 4.5"/></symbol>
+  <symbol id="i-story" viewBox="0 0 24 24"><rect x="7" y="3.5" width="10" height="17" rx="2"/><path d="M4 6.5v11M20 6.5v11"/><path d="m10.8 9.5 3.4 2.5-3.4 2.5z"/></symbol>
   <symbol id="i-print" viewBox="0 0 24 24"><path d="M7 9V4h10v5"/><rect x="4" y="9" width="16" height="7.5" rx="1.5"/><path d="M7 14h10v6H7z"/></symbol>
 </svg>
 <!-- Barra fina no topo que aparece enquanto há pedidos à API em curso (ver loading() no util.js) -->
@@ -182,6 +183,14 @@
         <div class="nw-bar-head"><span>Deves</span><span class="nw-bar-total" id="nw-owe">—</span></div>
         <div class="nw-bar" aria-hidden="true"><span class="nw-seg debt" id="nw-seg-debt"></span><span class="nw-seg nw-rest" id="nw-owe-rest"></span></div>
       </div>
+    </div>
+    <!-- a retrospetiva do ano (storyOffer no calc.js, renderStoryCard no app.js): só de 15 de dezembro a 31 de janeiro, até se
+         dispensar. Não é um dos blocos que mudam de ordem: fica sempre aqui -->
+    <div class="panel story-card hidden" id="story-card">
+      <svg class="ico home-ico" aria-hidden="true"><use href="#i-story"/></svg>
+      <div class="story-card-text"><div class="panel-title" id="story-card-title"></div><div class="li-sub" id="story-card-sub"></div></div>
+      <button class="btn primary" id="story-card-open" data-action="story-card">Ver a retrospetiva</button>
+      <button class="icon-btn" data-action="story-dismiss" aria-label="Dispensar a retrospetiva" title="Dispensar (continua no Resumo do ano)">✕</button>
     </div>
     <!-- Os blocos por baixo do património líquido (data-home-block) e os cartões (data-home-card) podem mudar de ordem ou
          ficar escondidos: "Personalizar", no fim da página (homeLayout no calc.js, applyHomeLayout no app.js) -->
@@ -354,7 +363,7 @@
         <div class="panel-body"><div class="chart-box"><canvas id="chart-mov-flow"></canvas></div></div>
       </div>
       <div class="panel">
-        <div class="panel-header"><div class="panel-title">Gastos por categoria</div></div>
+        <div class="panel-header"><div><div class="panel-title">Gastos por categoria</div><div class="li-sub">Carrega numa para a veres a fundo</div></div></div>
         <div class="panel-body"><div class="chart-box"><canvas id="chart-mov-cat"></canvas></div></div>
       </div>
     </div>
@@ -541,6 +550,8 @@
         </div>
       </div>
       <div class="toolbar-right">
+        <!-- a retrospetiva do ano escolhido (yearStory no calc.js); sem nada para contar, não aparece -->
+        <button class="btn hidden" id="year-story" data-action="year-story"><svg class="ico" aria-hidden="true"><use href="#i-story"/></svg>Retrospetiva</button>
         <button class="btn primary" data-action="year-print" title="Abre a janela de impressão do browser: escolhe a impressora ou «Guardar como PDF»"><svg class="ico" aria-hidden="true"><use href="#i-print"/></svg>Imprimir / PDF</button>
       </div>
     </div>
@@ -588,6 +599,23 @@
     <div class="modal-footer" id="modal-footer"></div>
   </div>
 </div>
+
+<!-- RETROSPETIVA DO ANO: ecrãs que se passam um a um (yearStory no calc.js, openStory no app.js). É um <dialog>: o browser
+     prende lá o foco, fecha-o com Esc e deixa o resto da página fora do alcance -->
+<dialog class="story" id="story" aria-label="Retrospetiva do ano">
+  <div class="story-box">
+    <div class="story-top">
+      <div class="story-marks" id="story-marks" aria-hidden="true"></div>
+      <button class="story-close" id="story-close" aria-label="Fechar a retrospetiva">✕</button>
+    </div>
+    <div class="story-screen" id="story-screen" aria-live="polite"></div>
+    <div class="story-nav">
+      <button class="story-btn" id="story-prev">‹ Anterior</button>
+      <span class="story-count" id="story-count"></span>
+      <button class="story-btn" id="story-next">Seguinte ›</button>
+    </div>
+  </div>
+</dialog>
 
 <!-- Mensagens temporárias ("Movimento guardado", erros...) -->
 <div class="toast" id="toast" role="status"></div>

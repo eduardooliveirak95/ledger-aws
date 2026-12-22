@@ -3,7 +3,8 @@
 // voltar e o F5, sair e entrar e uma conta sem admin; no PC, também os formulários dos movimentos e das contas (categoria
 // sugerida, "Mais opções", apagar e "Anular", contas fechadas), o acesso anterior, o fecho do mês, a página inicial à medida e o
 // registo rápido; nas duas larguras, o número de coisas por ver, a grelha do período e o que fica escolhido nos Movimentos depois
-// de um F5, e os Investimentos num ano (Ano / Sempre, as setas, a grelha dos anos e o F5); no PC, os investimentos fechados.
+// de um F5, e os Investimentos num ano (Ano / Sempre, as setas, a grelha dos anos e o F5); no PC, os investimentos fechados; nas
+// duas larguras, a retrospetiva do ano, o mapa do ano e a janela de uma categoria (no telemóvel, com o tema escuro).
 // Um erro de JavaScript também conta como falha.
 //
 // Uso:  node tests/app.e2e.cjs [--out <pasta das capturas>]
@@ -1192,6 +1193,214 @@ async function runInvClose(browser, SITE) {
   await page.close();
 }
 
+// ── a retrospetiva do ano, o mapa do ano e a janela de uma categoria ──
+// Com um ano inteiro de dados inventados (o anterior ao de hoje) e o "hoje" da app mudado (todayISO), para dar o mesmo em
+// qualquer dia em que o teste corra: o cartão da retrospetiva só aparece de 15 de dezembro a 31 de janeiro.
+async function runYearStory(browser, label, viewport, SITE) {
+  const mobile = viewport.width <= 960, Y = NOW.getFullYear() - 1;
+  const page = await browser.newPage({ viewport, colorScheme: mobile ? 'dark' : 'light' });
+  const { data } = await setup(page, false, label);
+  let seq = 7000;
+  const tx = (date, direction, amount, category, description, extra = {}) => ({ id: `TX_${date}_${hex(seq++)}`, kind: 'transaction', date, direction,
+    amount, category, description, account_id: ORDEM, approx: false, ...extra });
+  const ODD = '<img src=x onerror=alert(1)>';   // numa categoria e em descrições: tem de aparecer escrito, nunca ser lido como HTML
+  const jantar = tx(`${Y}-06-15`, 'out', 80, 'Restauração', `Jantar ${ODD}`, { due: 60 });
+  Object.assign(data, { loans: [], loan_balances: [], properties: [], goals: [], reservations: [], alloc_targets: [],
+    budgets: [{ id: 'BUD_' + hex(1), kind: 'budget', category: 'Supermercado', amount: 250, period: 'month' }],
+    inv_moves: [{ id: `IMV_${Y}-02-10_${hex(1)}`, kind: 'inv_move', investment_id: ETF, date: `${Y}-02-10`, move: 'contribution', amount: 1000, description: 'Aporte', approx: false }],
+    valuations: [{ id: `VAL_${hex(1)}_${Y}-12`, kind: 'valuation', investment_id: ETF, month: `${Y}-12`, value: 1150 }],
+    transactions: [tx(`${Y - 1}-12-05`, 'in', 500, 'Salário', 'Ordenado'), jantar, tx(`${Y}-06-17`, 'in', 60, 'Transferências in', 'MB WAY', { refund_of: jantar.id }),
+      tx(`${Y}-05-12`, 'out', 900, ODD, `Férias ${ODD}`), tx(`${Y}-06-15`, 'transfer', 100, 'Transferência', 'Para a poupança', { to_account_id: POUP }),
+      tx(`${Y}-09-09`, 'out', 3, ODD, 'Teste'), ...['Livros', 'Saúde', 'Casa', 'Roupa', 'Presentes', 'Jogos'].map((c, i) => tx(`${Y}-10-1${i}`, 'out', 10 + i, c, 'Loja'))] });
+  for (let m = 1; m <= 12; m++) {
+    data.transactions.push(tx(`${Y}-${pad(m)}-01`, 'in', 1500, 'Salário', 'Ordenado'), tx(`${Y}-${pad(m)}-02`, 'out', 400, 'Habitação', 'Renda'),
+      tx(`${Y}-${pad(m)}-08`, 'out', 90 + m, 'Supermercado', `Mercearia ${m}`), tx(`${Y}-${pad(m)}-20`, 'out', 30, 'Supermercado', 'Mercado'));
+  }
+  await page.goto(SITE + '/');
+  await login(page);
+  const today = iso => page.evaluate(d => { todayISO = () => d; renderAll(); }, iso);
+  const storyOpen = () => page.evaluate(() => $('#story').open);
+  const screenId = () => page.getAttribute('#story [data-story-screen]', 'data-story-screen');
+
+  // o cartão da página inicial: só naqueles dias
+  await today(`${Y}-12-14`);
+  const before = await visible(page, '#story-card');
+  await today(`${Y}-12-15`);
+  const december = await page.textContent('#story-card-title');
+  const seen = await visible(page, '#story-card');
+  await today(`${Y + 1}-02-01`);
+  const february = await visible(page, '#story-card');
+  await today(`${Y + 1}-01-10`);
+  check(`${label}: o cartão da retrospetiva só aparece de 15 de dezembro a 31 de janeiro`, !before && seen && december === `O teu ${Y} até agora` && !february
+    && (await visible(page, '#story-card')) && (await page.textContent('#story-card-title')) === `O teu ${Y}`, december);
+  check(`${label}: página inicial com o cartão, sem scroll horizontal`, await noHorizontalScroll(page));
+  await shot(page, `${mobile ? 'telemovel' : 'pc'}-retrospetiva-cartao`);
+
+  // os ecrãs: com o botão, com as setas e a carregar no ecrã (na parte esquerda volta atrás)
+  await page.click('#story-card-open');
+  await pause(page, 400);
+  const ids = [await screenId()];
+  await page.click('#story-next'); ids.push(await screenId());
+  await pause(page, 350);
+  await shot(page, `${mobile ? 'telemovel' : 'pc'}-retrospetiva-patrimonio`);
+  await page.keyboard.press('ArrowRight'); ids.push(await screenId());
+  const box = await page.locator('#story-screen').boundingBox();
+  await page.mouse.click(box.x + box.width * 0.8, box.y + 20); ids.push(await screenId());
+  await page.mouse.click(box.x + box.width * 0.1, box.y + 20);
+  const back = await screenId();
+  await page.keyboard.press('ArrowRight');
+  const storyHtml = async () => [await page.textContent('#story-screen'), await page.locator('#story img').count()];
+  const top3 = await storyHtml();
+  await page.click('#story-next'); ids.push(await screenId());
+  const biggest = await storyHtml();
+  check(`${label}: na retrospetiva, uma categoria e uma descrição com HTML aparecem como texto`, top3[0].includes(ODD) && !top3[1]
+    && biggest[0].includes(`Férias ${ODD} (${ODD})`) && !biggest[1], biggest[0]);
+  for (let i = 0; i < 2; i++) { await page.click('#story-next'); ids.push(await screenId()); }
+  check(`${label}: a retrospetiva passa os ecrãs por ordem (botão, setas e toque)`, ids.join() === 'start,networth,month,category,biggest,investments,end' && back === 'month', ids.join());
+  const end = await page.evaluate(() => ({ next: $('#story-next').disabled, focus: document.activeElement.id, text: $('#story-screen').textContent,
+    fits: $('#story-screen').scrollWidth <= $('#story-screen').clientWidth && $('#story').getBoundingClientRect().width <= innerWidth }));
+  await page.keyboard.press('ArrowLeft');
+  check(`${label}: no último ecrã o "Seguinte" desliga-se, as setas continuam a funcionar e nada sai do ecrã`, end.next && end.focus === 'story-prev' && end.fits
+    && (await screenId()) === 'investments', JSON.stringify(end));
+  await page.keyboard.press('ArrowRight');
+  await page.locator('#story button', { hasText: 'Ver outra vez' }).click();
+  const again = await screenId();
+  // com pouca altura, os ecrãs têm scroll: descer num não pode deixar o seguinte a meio
+  await page.setViewportSize({ width: viewport.width, height: 360 });
+  for (let i = 0; i < 2; i++) await page.keyboard.press('ArrowRight');
+  const down = await page.evaluate(() => { $('#story-screen').scrollTop = 999; return $('#story-screen').scrollTop; });
+  await page.click('#story-next');
+  const up = await page.evaluate(() => $('#story-screen').scrollTop);
+  check(`${label}: num ecrã baixo, cada ecrã da retrospetiva começa em cima`, down > 0 && up === 0 && (await screenId()) === 'category', `${down} → ${up}`);
+  await page.setViewportSize(viewport);
+  await page.keyboard.press('Escape');
+  check(`${label}: "Ver outra vez" volta ao início e o Esc fecha`, again === 'start' && !(await storyOpen()));
+  await page.click('#story-card-open');
+  for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight');
+  await page.locator('#story button', { hasText: 'Ver o Resumo do ano' }).click();
+  await pause(page, 400);
+  check(`${label}: "Ver o Resumo do ano" fecha a retrospetiva e abre esse ano`, !(await storyOpen()) && (await visible(page, '#tab-year')) && (await page.textContent('#year-label')) === String(Y));
+
+  // o mapa do ano
+  const map = await page.evaluate(y => ({ days: $$('#year-map button.ymap-day').length, later: $$('#year-map .later').length, stops: $$('#year-map [tabindex="0"]').length,
+    dinner: $(`#year-map [data-day="${y}-06-15"]`).title, rent: $(`#year-map [data-day="${y}-01-02"]`).className, trip: $(`#year-map [data-day="${y}-05-12"]`).className, none: $(`#year-map [data-day="${y}-01-03"]`).title,
+    after: $('#year-map').closest('.year-section').previousElementSibling.querySelector('.panel-title').textContent }), Y);
+  const daysOfYear = new Date(Y, 1, 29).getMonth() === 1 ? 366 : 365;
+  check(`${label}: o mapa do ano tem um quadradinho por dia, com os gastos já sem o que foi devolvido, a seguir ao "Mês a mês"`, map.days === daysOfYear && !map.later
+    && map.stops === 1 && /15\/06\/\d{4}: 20,00/.test(map.dinner) && map.rent.includes('l3') && map.trip.includes('l4') && map.none.endsWith('sem gastos') && map.after === 'Mês a mês', JSON.stringify(map));
+  check(`${label}: Resumo do ano com o mapa, sem scroll horizontal`, await noHorizontalScroll(page));
+  await page.locator('#year-map').scrollIntoViewIfNeeded();
+  await shot(page, `${mobile ? 'telemovel' : 'pc'}-mapa`);
+  await page.click(`#year-map [data-day="${Y}-06-15"]`);
+  await pause(page, 300);
+  const dayText = await page.textContent('#modal-body');
+  check(`${label}: carregar num dia mostra os movimentos dele`, (await page.textContent('#modal-title')).endsWith(`15 de junho de ${Y}`) && /Gastos do dia: 20,00/.test(dayText)
+    && dayText.includes('devolveram-te 60,00') && dayText.includes('Conta à ordem → Poupança') && (await page.locator('#modal-body .mini-row').count()) === 2
+    && dayText.includes(`Jantar ${ODD}`) && !(await page.locator('#modal img').count()), dayText.replace(/\s+/g, ' '));
+  await page.keyboard.press('Escape');
+  await page.focus(`#year-map [data-day="${Y}-06-15"]`);
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowDown');
+  const moved = await page.evaluate(() => [document.activeElement.dataset.day, document.querySelectorAll('#year-map [tabindex="0"]').length]);
+  check(`${label}: no mapa, as setas do teclado passam de dia em dia e de semana em semana`, moved[0] === `${Y}-06-23` && moved[1] === 1, moved.join());
+
+  // a janela de uma categoria, a partir do Resumo do ano
+  await page.locator('#year-report .cat-link', { hasText: 'Supermercado' }).click();
+  await pause(page, 500);
+  const cat = await page.evaluate(() => ({ title: $('#modal-title').textContent, text: $('#modal-body').textContent.replace(/\s+/g, ' '), chart: !!charts['chart-category'],
+    bars: charts['chart-category']?.data.datasets.at(-1).data.length, places: $$('.cat-place').length }));
+  check(`${label}: carregar numa categoria mostra os 12 meses, a média, os sítios e os maiores movimentos`, cat.title === 'Supermercado' && cat.chart && cat.bars === 12 && cat.places === 2
+    && /Média por mês\s*126,50/.test(cat.text) && cat.text.includes('orçamento: 250') && cat.text.includes('12 vezes') && cat.text.includes(`Nos 12 meses até dezembro ${Y}`), cat.text.slice(0, 200));
+  check(`${label}: a janela da categoria cabe no ecrã`, await page.evaluate(() => $('#modal-box').scrollWidth <= $('#modal-box').clientWidth && $('#modal-box').getBoundingClientRect().right <= innerWidth));
+  await shot(page, `${mobile ? 'telemovel' : 'pc'}-categoria`);
+  // o ✎ troca a janela pelo formulário; ao voltar a abrir a categoria, o gráfico é novo (e não o da janela que já não existe)
+  await page.locator('#modal-body [data-edit-tx]').first().click();
+  await pause(page, 200);
+  const form = await page.textContent('#modal-title');
+  await page.keyboard.press('Escape');
+  await page.locator('#year-report .cat-link', { hasText: 'Supermercado' }).click();
+  await pause(page, 400);
+  const redrawn = await page.evaluate(() => charts['chart-category']?.canvas === $('#chart-category'));
+  await page.keyboard.press('Escape');
+  check(`${label}: o ✎ abre o movimento, e a categoria volta a abrir com o gráfico; ao fechar, o gráfico apaga-se`, /[Ee]ditar/.test(form) && redrawn
+    && !(await page.evaluate(() => charts['chart-category'])), form);
+  await page.locator('#year-report .cat-link', { hasText: '<img' }).click();
+  await pause(page, 300);
+  check(`${label}: uma categoria com HTML no nome aparece como texto`, (await page.textContent('#modal-title')) === ODD && !(await page.locator('#modal img, #year-report img').count()));
+  await page.keyboard.press('Escape');
+  await page.locator('#year-report .cat-link', { hasText: 'Salário' }).click();
+  await pause(page, 300);
+  const income = await page.textContent('#modal-body');
+  check(`${label}: uma categoria de entradas também abre`, income.includes('De onde vem') && /1500,00/.test(income), income.slice(0, 80));
+  await page.locator('#modal-footer button', { hasText: 'Ver os movimentos' }).click();
+  await pause(page, 500);
+  check(`${label}: "Ver os movimentos" abre os Movimentos só com essa categoria`, (await visible(page, '#tab-mov')) && await page.evaluate(() => S.movMode === 'all' && S.movCatIn.join() === 'Salário' && !S.movCatOut.length));
+
+  // nos Movimentos: o gráfico "Gastos por categoria" (a barra e o nome ao lado; "Outras" não é uma categoria) e os orçamentos
+  await page.evaluate(y => { Object.assign(S, { movMode: 'year', movAnchor: `${y}-03`, movCatIn: [] }); renderMovements(); }, Y);
+  await page.locator('#chart-mov-cat').scrollIntoViewIfNeeded();
+  await pause(page, 500);
+  const at = i => page.evaluate(k => { const c = charts['chart-mov-cat'], r = c.canvas.getBoundingClientRect(); return { name: c.data.labels[k], n: c.data.labels.length,
+    x: r.left + c.scales.x.left + 4, label: r.left + 12, y: r.top + c.scales.y.getPixelForValue(k) }; }, i);
+  const first = await at(0), others = await at(8);
+  await page.mouse.click(first.x, first.y);
+  await pause(page, 300);
+  const byBar = await page.evaluate(() => $('#modal').classList.contains('open') && $('#modal-title').textContent);
+  await page.keyboard.press('Escape');
+  await pause(page, 200);
+  await page.mouse.click(first.label, first.y);
+  await pause(page, 300);
+  const byName = await page.evaluate(() => $('#modal').classList.contains('open') && $('#modal-title').textContent);
+  await page.keyboard.press('Escape');
+  await pause(page, 200);
+  await page.mouse.click(others.x, others.y);
+  await pause(page, 300);
+  const byOthers = await page.evaluate(() => $('#modal').classList.contains('open'));
+  check(`${label}: no gráfico dos gastos, a barra e o nome abrem a categoria; "Outras" não abre nada`, first.name === 'Habitação' && byBar === 'Habitação' && byName === 'Habitação'
+    && others.name === 'Outras' && !byOthers, JSON.stringify({ byBar, byName, byOthers, others: others.name }));
+  await page.locator('#budget-list .cat-link', { hasText: 'Supermercado' }).click();
+  await pause(page, 300);
+  const fromBudget = await page.textContent('#modal-body');
+  check(`${label}: o nome num orçamento abre a categoria, nos 12 meses desse ano`, (await page.textContent('#modal-title')) === 'Supermercado' && fromBudget.includes(`Nos 12 meses até dezembro ${Y}`));
+  await page.keyboard.press('Escape');
+
+  // com os valores escondidos: nem no mapa, nem na janela, nem na retrospetiva aparece um valor em euros
+  await sideClick(page, mobile, '#private-btn');
+  if (mobile) { await page.keyboard.press('Escape'); await pause(page); }
+  await sideClick(page, mobile, '.side-link[data-go="year"]');
+  await pause(page, 300);
+  const euros = /\d\s?€/;
+  const legend = await page.textContent('.ymap-legend'), titles = await page.evaluate(() => $$('#year-map [title]').map(e => e.title).join(' '));
+  await page.locator('#year-report .cat-link', { hasText: 'Supermercado' }).click();
+  await pause(page, 300);
+  const hiddenCat = await page.textContent('#modal-body');
+  await page.keyboard.press('Escape');
+  await page.click('#year-story');
+  let hiddenStory = '';
+  for (let i = 0; i < 7; i++) { hiddenStory += await page.textContent('#story-screen'); await page.keyboard.press('ArrowRight'); }
+  check(`${label}: no modo privado, o mapa, a categoria e a retrospetiva não mostram valores`, !euros.test(legend + titles + hiddenCat + hiddenStory) && legend.includes('menos') && legend.includes('mais')
+    && hiddenStory.includes('•••'), legend);
+  // o "voltar" do browser também fecha a retrospetiva
+  await page.goBack();
+  await pause(page, 400);
+  check(`${label}: o "voltar" fecha a retrospetiva e volta à página inicial`, !(await storyOpen()) && await visible(page, '#tab-home'));
+  await today(`${Y + 1}-01-10`);
+  await page.click('#story-card [data-action="story-dismiss"]');
+  const gone = !(await visible(page, '#story-card'));
+  await page.evaluate(() => renderAll());
+  check(`${label}: dispensar o cartão esconde-o (e fica escondido)`, gone && !(await visible(page, '#story-card')));
+  // a retrospetiva aberta tem valores à vista: fecha-se ao fim do tempo sem mexer e ao sair
+  const reopen = () => page.evaluate(y => { setPrivateMode(false); openStory(String(y)); return $('#story').open; }, Y);
+  const open1 = await reopen();
+  await page.evaluate(() => { lastActivity = 0; checkIdle(); });
+  const idle = !(await storyOpen()) && await page.evaluate(() => privateMode);
+  const open2 = await reopen();
+  await page.evaluate(() => logout());
+  await pause(page, 300);
+  check(`${label}: a retrospetiva fecha-se por inatividade e ao sair`, open1 && idle && open2 && !(await storyOpen()) && await visible(page, '#login-screen'), `${open1} ${idle} ${open2}`);
+  await page.close();
+}
+
 // ── servidor local com os ficheiros do site ──
 const freePort = () => new Promise(res => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
 async function waitFor(url, ms = 10000) {
@@ -1221,6 +1430,8 @@ async function waitFor(url, ms = 10000) {
     await runInvYear(browser, 'investimentos no ano (pc)', { width: 1280, height: 860 }, SITE);
     await runInvYear(browser, 'investimentos no ano (telemóvel)', { width: 390, height: 844 }, SITE);
     await runInvClose(browser, SITE);
+    await runYearStory(browser, 'retrospetiva e mapa (pc)', { width: 1280, height: 860 }, SITE);
+    await runYearStory(browser, 'retrospetiva e mapa (telemóvel)', { width: 390, height: 844 }, SITE);
     await runNonAdmin(browser, SITE);
   } catch (e) {
     check('o teste chegou ao fim', false, e.message.split('\n')[0]);

@@ -692,6 +692,58 @@ function priceRises(list = recurringExpenses()) {
   });
 }
 
+// ════════ UMA CATEGORIA A FUNDO ════════
+/**
+ * A janela de uma categoria: os 12 meses até to (AAAA-MM; por omissão, o atual), em todas as contas. direction 'out' (gastos)
+ * ou 'in' (entradas). Cada gasto conta menos o que já foi devolvido e os reembolsos não contam nas entradas, como no
+ * categoryTotals; um gasto todo devolvido fica de fora. Como nos orçamentos, os meses contam inteiros, também o já registado
+ * para os próximos dias.
+ *   months   os 12 meses: { month, amount, partial (o atual, que ainda vai a meio, ou um que ainda não chegou) }
+ *   total, count   a soma e o número de movimentos dos 12 meses
+ *   avg      a média por mês, só com os avgMonths meses completos (os que já acabaram) desde o primeiro movimento da app, a
+ *            contar os que não tiveram nada (null sem nenhum mês completo)
+ *   top      o mês com mais, { month, amount } (null sem nada)
+ *   places   onde se gasta mais (ou de onde vem): os movimentos juntos pela descrição (recurringKey: sem números, datas nem
+ *            pontuação), do maior total para o menor, até maxPlaces: { description (a do mais recente), amount, count, share };
+ *            morePlaces = quantos ficaram de fora
+ *   biggest  os maiores movimentos, até maxMoves: { t, amount }
+ *   budget   o orçamento da categoria, { amount, period } (null sem orçamento; só nos gastos)
+ */
+function categoryDetail(category, direction = 'out', to = thisMonth(), maxPlaces = 6, maxMoves = 5) {
+  const now = thisMonth(), from = addMonths(to, -11), first = firstTxMonth(), ctx = refundCtx();
+  const list = [];
+  for (const t of filterTx({ from, to })) {
+    if (t.category !== category || t.direction !== direction || refundOf(t, ctx.targets)) continue;
+    const amount = direction === 'out' ? spendEntry(t, ctx).amount : t.amount;
+    if (amount > 0) list.push({ t, amount });
+  }
+  const sum = xs => round2(xs.reduce((s, x) => s + x.amount, 0));
+  const total = sum(list);
+  const months = monthRange(from, to).map(m => ({ month: m, amount: sum(list.filter(x => ymOf(x.t.date) === m)), partial: m >= now }));
+  const full = months.filter(m => !m.partial && first && m.month >= first);
+
+  const groups = new Map();
+  for (const x of [...list].sort((a, b) => a.t.date.localeCompare(b.t.date))) {
+    const key = recurringKey(x.t.description) || norm(x.t.description);
+    if (!groups.has(key)) groups.set(key, { description: '', amount: 0, count: 0 });
+    const g = groups.get(key);
+    g.description = (x.t.description || '').trim();   // por ordem de data: fica a do mais recente
+    g.amount = round2(g.amount + x.amount);
+    g.count++;
+  }
+  const places = [...groups.values()].sort((a, b) => b.amount - a.amount || b.count - a.count || a.description.localeCompare(b.description, 'pt'))
+    .map(g => ({ ...g, share: g.amount / total }));
+  const b = direction === 'out' ? budgetStatus(to, to).find(x => x.category === category) : null;
+  return {
+    category, direction, from, to, months, total, count: list.length,
+    avg: full.length ? round2(sum(full) / full.length) : null, avgMonths: full.length,
+    top: total > 0 ? months.reduce((a, m) => (m.amount > a.amount ? m : a)) : null,
+    places: places.slice(0, maxPlaces), morePlaces: Math.max(0, places.length - maxPlaces),
+    biggest: [...list].sort((x, y) => y.amount - x.amount || y.t.date.localeCompare(x.t.date)).slice(0, maxMoves),
+    budget: b ? { amount: b.amount, period: b.period } : null,
+  };
+}
+
 // ════════ SALDO PREVISTO E FUNDO DE EMERGÊNCIA ════════
 
 /**
@@ -796,7 +848,7 @@ function monthCalendar(account = '') {
       balance = round2(f.balance + moved - f.daily * (d - todayDay + 1) / left);
       if (!low || balance < low.balance) low = { date, balance };
     }
-    days.push({ date, day: d, weekday: (new Date(date + 'T12:00:00Z').getUTCDay() + 6) % 7, items, balance });
+    days.push({ date, day: d, weekday: weekdayOf(date), items, balance });
   }
   return { month: now, today, days, low, total: f.total };
 }
@@ -2053,4 +2105,114 @@ function yearSummary(year) {
     highlights: { biggest, topMonth: pick(full, (m, a) => m.out > a.out), lowMonth: pick(full, (m, a) => m.out < a.out),
       bestRate: pick(full.filter(m => m.in > 0), (m, a) => m.rate > a.rate), up, down },
   };
+}
+
+// ════════ MAPA DO ANO ════════
+
+/** O dia da semana de uma data: 0 = segunda … 6 = domingo. */
+function weekdayOf(date) { return (new Date(date + 'T12:00:00Z').getUTCDay() + 6) % 7; }
+
+/**
+ * O mapa do ano: os gastos de cada dia, pelas regras dos "Gastos" (sem investimentos, amortizações nem transferências, e cada
+ * gasto menos o que já foi devolvido), no período de yearPeriod (no ano atual, até hoje).
+ *   days    um por dia do ano: { date, weekday, spent, moves (movimentos desse dia, de todos os tipos), level, state }
+ *           level  0 sem gastos; 1 a 4 pelos quartos dos dias com gastos (limits): assim a renda ou a prestação não deixam os
+ *                  outros dias todos com a cor mais clara, como numa escala em linha reta até ao maior
+ *           state  'none' (antes do primeiro movimento), 'later' (ainda não chegou) ou '' (conta)
+ *   limits  até quanto vão os níveis 1, 2 e 3 ([] sem gastos); levels = os níveis que há no mapa
+ *   total   os dias que contam; free = os que não tiveram gastos; streak = a maior série seguida deles, { days, from, to } (a
+ *           mais recente, se houver várias iguais; null sem nenhum)
+ *   top     o dia com mais gastos (null sem gastos)
+ */
+function yearMap(year) {
+  const p = yearPeriod(year), ctx = refundCtx(), by = Object.create(null);
+  for (const t of periodTx(p)) {
+    const d = (by[t.date] ||= { spent: 0, moves: 0 });
+    d.moves++;
+    if (t.direction === 'out' && !isSavingOut(t)) d.spent = round2(d.spent + spendEntry(t, ctx).amount);
+  }
+  const first = D.transactions.reduce((m, t) => (!m || t.date < m ? t.date : m), null);
+  const amounts = Object.values(by).map(d => d.spent).filter(v => v > 0).sort((a, b) => a - b);
+  const limits = amounts.length ? [1, 2, 3].map(q => amounts[Math.ceil(amounts.length * q / 4) - 1]) : [];
+  const days = [];
+  for (let date = p.start; date.slice(0, 4) === p.year; date = addDays(date, 1)) {
+    const d = by[date] || { spent: 0, moves: 0 };
+    days.push({ date, weekday: weekdayOf(date), ...d, level: d.spent > 0 ? 1 + limits.filter(v => d.spent > v).length : 0,
+      state: date > p.end ? 'later' : !first || date < first ? 'none' : '' });
+  }
+  const counted = days.filter(d => !d.state);
+  let streak = null, run = null;
+  for (const d of counted) {
+    if (d.spent > 0) { run = null; continue; }
+    run = run ? { ...run, days: run.days + 1, to: d.date } : { days: 1, from: d.date, to: d.date };
+    if (!streak || run.days >= streak.days) streak = run;
+  }
+  return { year: p.year, current: p.current, days, limits, levels: [...new Set(counted.map(d => d.level))].sort((a, b) => a - b),
+    total: counted.length, free: counted.filter(d => !d.level).length, streak,
+    top: amounts.length ? counted.reduce((a, d) => (d.spent > a.spent ? d : a)) : null };
+}
+
+/** Os movimentos de um dia, para a janela que o mapa do ano abre: { date, spent (os gastos, como no yearMap), list: [{ t,
+ *  amount (num gasto, menos o que já foi devolvido) }] }. Primeiro os gastos, do maior para o menor, depois o resto. */
+function dayDetail(date) {
+  const ctx = refundCtx(), isSpend = t => t.direction === 'out' && !isSavingOut(t);
+  const list = D.transactions.filter(t => t.date === date).map(t => ({ t, amount: t.direction === 'out' ? spendEntry(t, ctx).amount : t.amount }))
+    .sort((a, b) => isSpend(b.t) - isSpend(a.t) || b.amount - a.amount);
+  return { date, spent: round2(list.reduce((s, x) => s + (isSpend(x.t) ? x.amount : 0), 0)), list };
+}
+
+// ════════ RETROSPETIVA DO ANO ════════
+
+/**
+ * A retrospetiva de um ano ("O teu 2026"): os ecrãs que se passam um a um, com os números do yearSummary (r), para nunca dizer
+ * uma coisa diferente do Resumo do ano. Só entram os que têm o que mostrar:
+ *   start        o ano e quantos movimentos (count)
+ *   networth     quanto mudou o património líquido: diff, start, end, share (diff / start; NaN se start não for positivo),
+ *                startMonth e series ([{ month, value }], do início ao fim)
+ *   month        o mês em que se poupou mais (o bestRate dos destaques, se poupou alguma coisa): month, saved, rate e bars (a taxa
+ *                de cada mês, 0 se foi negativa; null no mês a meio e nos meses sem entradas)
+ *   category     a categoria do ano: a com mais gastos, com amount, share, perMonth e top (as 3 maiores)
+ *   biggest      o maior gasto (t)
+ *   investments  o ganho ou a perda do ano (gain, ret, net) e best (o que ganhou mais, se houver mais do que um)
+ *   end          tudo num ecrã: in, out, saved, rate, networth (hoje ou no fim do ano) e gain (null sem investimentos)
+ * { year, current, screens }, ou null se entre o primeiro e o último não houver nada para contar.
+ */
+function yearStory(year, r = yearSummary(year)) {
+  const p = r.period, t = r.totals, nw = r.networth, h = r.highlights, inv = r.investments, mid = [];
+  const diff = nw.start && nw.end ? round2(nw.end.total - nw.start.total) : 0;
+  if (diff) {
+    mid.push({ id: 'networth', diff, start: nw.start.total, end: nw.end.total, share: nw.start.total > 0 ? diff / nw.start.total : NaN,
+      startMonth: nw.startMonth, series: [{ month: nw.startMonth, value: nw.start.total },
+        ...r.months.filter(m => m.networth !== null && m.month > nw.startMonth).map(m => ({ month: m.month, value: m.networth }))] });
+  }
+  if (h.bestRate && h.bestRate.rate > 0) {
+    mid.push({ id: 'month', month: h.bestRate.month, saved: h.bestRate.saved, rate: h.bestRate.rate,
+      bars: r.months.map(m => ({ month: m.month, rate: m.partial || !(m.in > 0) ? null : Math.max(0, m.rate) })) });
+  }
+  const c = r.outCats[0];
+  if (c && c.amount > 0) {
+    mid.push({ id: 'category', category: c.category, amount: c.amount, share: c.share, perMonth: round2(c.amount / Math.max(1, p.dataMonths)),
+      top: r.outCats.slice(0, 3).filter(x => x.amount > 0).map(x => ({ category: x.category, amount: x.amount, share: x.share })) });
+  }
+  if (h.biggest) mid.push({ id: 'biggest', t: h.biggest });
+  if (inv.total.gain) {
+    mid.push({ id: 'investments', gain: inv.total.gain, ret: inv.total.ret, net: inv.total.net,
+      best: inv.rows.length > 1 ? inv.rows.reduce((a, x) => (x.gain > a.gain ? x : a)) : null });
+  }
+  if (!mid.length) return null;
+  return { year: p.year, current: p.current, screens: [{ id: 'start', count: t.count }, ...mid,
+    { id: 'end', in: t.in, out: t.out, saved: t.saved, rate: t.rate, networth: nw.end?.total ?? null, gain: inv.rows.length ? inv.total.gain : null }] };
+}
+
+/**
+ * O cartão da retrospetiva na página inicial: só de 15 de dezembro a 31 de janeiro (em dezembro a do ano que está a acabar, em
+ * janeiro a do que acabou), se houver o que contar e se não foi dispensado neste aparelho (dismissed, os ids). { id, year,
+ * current }, ou null.
+ */
+function storyOffer(dismissed = []) {
+  const today = todayISO(), y = Number(today.slice(0, 4)), day = today.slice(5);
+  const year = day >= '12-15' ? String(y) : day <= '01-31' ? String(y - 1) : '', id = `story-${year}`;
+  if (!year || dismissed.includes(id)) return null;
+  const s = yearStory(year);
+  return s && { id, year, current: s.current };
 }

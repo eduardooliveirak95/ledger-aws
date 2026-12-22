@@ -65,6 +65,7 @@ function logout() {
   renderNetWorth();  // com os dados já vazios: tira os números, as metas e os avisos de quem saiu (cartões e barra lateral)
   updateAdminUi();   // já sem sessão: esconde o selo e o separador Utilizadores
   modal.close();
+  closeStory();
   hideToast();       // uma mensagem com "Anular" de quem saiu não fica por cima do login
   showPreviousLogin(null);   // o acesso anterior era de quem saiu
   showLogin();
@@ -334,6 +335,7 @@ function goHomeNow() {
 // e mostra a página do endereço
 addEventListener('popstate', () => {
   if ($('#modal').classList.contains('open')) modal.close();
+  closeStory();
   setTab(tabFromHash());
 });
 document.addEventListener('click', e => {
@@ -417,6 +419,7 @@ function renderNetWorth() {
   // os mesmos números na barra lateral do telemóvel (data-copy = o id do número na página inicial)
   $$('[data-copy]').forEach(el => { el.textContent = $('#' + el.dataset.copy).textContent; });
   if (S.tab === 'home') {
+    renderStoryCard();
     // os blocos escondidos na página inicial à medida não se desenham (voltam a ser desenhados quando se mostrarem)
     const off = new Set(applyHomeLayout().blocks.filter(b => b.hidden).map(b => b.id));
     if (!off.has('alerts')) renderAlerts();
@@ -570,7 +573,7 @@ function futureModal() {
   body.addEventListener('input', update);
   // o gráfico fica preso ao <canvas> desta janela: ao fechar, apaga-o (da próxima vez desenha-se num <canvas> novo)
   modal.open({ title: 'Simular o futuro', body, wide: true, footer: [{ label: 'Fechar', onClick: () => modal.close() }],
-    onClose: () => { if (charts['chart-future']) { charts['chart-future'].destroy(); delete charts['chart-future']; } } });
+    onClose: () => dropChart('chart-future') });
   update();
 }
 
@@ -699,8 +702,11 @@ const DISMISSED_KEY = 'ledger.dismissed';
 function dismissedAlerts() {
   try { const v = JSON.parse(localStorage.getItem(DISMISSED_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
 }
-function dismissAlert(id) {
+function rememberDismissed(id) {
   try { localStorage.setItem(DISMISSED_KEY, JSON.stringify([...dismissedAlerts().filter(x => x !== id), id].slice(-100))); } catch { /* sem armazenamento */ }
+}
+function dismissAlert(id) {
+  rememberDismissed(id);
   renderAlerts();
   renderAttention();
 }
@@ -917,9 +923,11 @@ function showReceivables() {
   $('#due-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 // "Ver" dos "Outros": os Movimentos desse mês só com a categoria "Outros" (entradas e saídas)
-function showOthers(month) {
-  Object.assign(S, { movMode: 'month', movAnchor: month, movAccount: '', movCatIn: ['Outros'], movCatOut: ['Outros'], movSearch: '' });
-  $$('#mov-period-mode button').forEach(x => x.classList.toggle('active', x.dataset.mode === 'month'));
+function showOthers(month) { openMovements({ movMode: 'month', movAnchor: month, movCatIn: ['Outros'], movCatOut: ['Outros'] }); }
+// Abre os Movimentos na tabela, em todas as contas e sem pesquisa, com o período e as categorias dados (view: o que muda no S)
+function openMovements(view) {
+  Object.assign(S, { movAccount: '', movCatIn: [], movCatOut: [], movSearch: '' }, view);
+  $$('#mov-period-mode button').forEach(x => x.classList.toggle('active', x.dataset.mode === S.movMode));
   $('#mov-search').value = '';
   modal.close();
   if (S.tab === 'mov') renderMovements(); else go('mov');
@@ -1389,7 +1397,7 @@ function renderMovements() {
     const yearNote = b => b.period !== 'year' ? ''
       : `por ano${b.times === 1 && endMonth < 12 ? ` · ${MONTHS_SHORT[0]}${endMonth > 1 ? `–${MONTHS_SHORT[endMonth - 1]}` : ''}` : ''}`;
     $('#budget-list').innerHTML = budgets.map(b => `<div class="budget">
-      <div class="budget-top"><span class="li-name">${esc(b.category)}${b.period === 'year' ? ` <span class="budget-period">${yearNote(b)}</span>` : ''}</span>
+      <div class="budget-top"><span class="li-name">${catLink(b.category, 'out', movCatTo())}${b.period === 'year' ? ` <span class="budget-period">${yearNote(b)}</span>` : ''}</span>
         <span class="budget-nums">${eur(b.spent)} de ${eur(b.limit)}</span></div>
       <div class="progress budget-bar ${b.state}" role="progressbar" aria-label="${esc(b.category)}" aria-valuenow="${Math.round(b.ratio * 100)}"
         aria-valuemin="0" aria-valuemax="100"><div style="width:${Math.min(100, b.ratio * 100)}%"></div></div>
@@ -1433,6 +1441,7 @@ function renderMovements() {
 
   // gráfico: gastos por categoria (as 8 maiores + "Outras")
   let cat = categoryTotals(txs, 'out');
+  movChartCats = cat.length > 9 ? cat.slice(0, 8).map(c => c[0]) : cat.map(c => c[0]);
   if (cat.length > 9) cat = [...cat.slice(0, 8), ['Outras', round2(cat.slice(8).reduce((s, c) => s + c[1], 0))]];
   drawChart('chart-mov-cat', {
     type: 'bar',
@@ -2180,6 +2189,81 @@ function calendarModal() {
     <div class="chart-note">Cinzento: já aconteceu. Riscado: uma entrada habitual que ainda não veio (não conta no saldo).
       As saídas atrasadas ficam no dia de hoje.</div>`;
   modal.open({ title: `Calendário de ${monthLabel(c.month)}`, body, wide: true, footer: [{ label: 'Fechar', onClick: () => modal.close() }] });
+}
+
+// ════════ UMA CATEGORIA A FUNDO (categoryDetail no calc.js) ════════
+// O nome de uma categoria que abre a janela dela: um botão com ar de texto. to = o último dos 12 meses (AAAA-MM)
+function catLink(category, direction, to) {
+  return `<button type="button" class="cat-link" data-cat-open="${esc(category)}" data-cat-dir="${direction}" data-cat-to="${to}"
+    title="Ver esta categoria a fundo">${esc(category)}</button>`;
+}
+// A partir dos Movimentos, os 12 meses acabam no mês escolhido; num ano, em dezembro (no atual, neste mês); em "Sempre", neste mês
+function movCatTo() {
+  if (S.movMode === 'month') return S.movAnchor;
+  const y = S.movAnchor.slice(0, 4);
+  return S.movMode === 'year' && y !== thisMonth().slice(0, 4) ? `${y}-12` : thisMonth();
+}
+// O gráfico "Gastos por categoria": carregar numa barra, ou no nome ao lado, abre a categoria. É um clique no <canvas> e não o
+// onClick do Chart.js, que não apanha os nomes (estão fora da área das barras). movChartCats = as categorias à vista, por ordem;
+// a barra "Outras" (as mais pequenas juntas) não está lá, porque não é uma categoria.
+let movChartCats = [];
+$('#chart-mov-cat').addEventListener('click', e => {
+  const y = charts['chart-mov-cat']?.scales.y;
+  if (!y || e.offsetY < y.top || e.offsetY > y.bottom) return;
+  const category = movChartCats[y.getValueForPixel(e.offsetY)];
+  if (category !== undefined) categoryModal(category, 'out', movCatTo());
+});
+
+// Um movimento numa lista de uma janela (a da categoria e a do dia): o que foi, um texto por baixo, o valor e o ✎ para o abrir
+function moveRow(t, sub, value, cls = '') {
+  return `<div class="mini-row"><div class="mini-main"><div class="li-name">${esc(t.description || t.category)}</div><div class="li-sub">${sub}</div></div>
+    <b class="num ${cls}">${value}</b>
+    <button class="icon-btn" data-edit-tx="${esc(t.id)}" aria-label="Editar movimento ${esc(t.description || t.category)}">✎</button></div>`;
+}
+
+function categoryModal(category, direction = 'out', to = thisMonth()) {
+  const c = categoryDetail(category, direction, to), out = direction === 'out', now = thisMonth();
+  const span = to === now ? 'Nos últimos 12 meses' : `Nos 12 meses até ${monthLabel(to)}`;
+  const box = (label, value, sub = '') => `<div><span>${label}</span><b>${value}</b>${sub ? `<span class="li-sub">${sub}</span>` : ''}</div>`;
+  const budget = c.budget ? `orçamento: ${eurShort(c.budget.amount)} por ${c.budget.period === 'year' ? 'ano' : 'mês'}` : '';
+  const body = document.createElement('div');
+  body.className = 'cat-window';
+  body.innerHTML = `
+    <div class="modal-hint">${out ? 'Gastos' : 'Entradas'} em todas as contas, ${out ? 'já sem o que te devolveram' : 'sem contar os reembolsos'}.</div>
+    ${!c.count ? `<div class="empty">Sem ${out ? 'gastos' : 'entradas'} nesta categoria ${to === now ? 'nos últimos 12 meses' : `nos 12 meses até ${monthLabel(to)}`}.</div>` : `
+    <div class="cat-nums">
+      ${box('Média por mês', c.avg === null ? '—' : eur(c.avg), [c.avg === null ? 'ainda sem um mês completo'
+        : c.avgMonths === 1 ? 'só 1 mês completo' : `${c.avgMonths} meses completos`, budget].filter(Boolean).join(' · '))}
+      ${box(span, eur(c.total), plural(c.count, 'movimento', 'movimentos'))}
+      ${box('Mês com mais', eur(c.top.amount), monthLabel(c.top.month))}
+    </div>
+    <div class="chart-box"><canvas id="chart-category" role="img" aria-label="${esc(`${category}, mês a mês`)}"></canvas></div>
+    <div class="cat-cols">
+      <div><div class="mini-title">${out ? 'Onde gastas mais' : 'De onde vem'}</div>
+        ${c.places.map(p => `<div class="cat-place"><div class="cat-place-top"><span class="li-name">${esc(p.description || 'Sem descrição')}</span><b class="num">${eur(p.amount)}</b></div>
+          <div class="progress"><div style="width:${Math.round(p.share * 100)}%"></div></div>
+          <div class="li-sub">${plural(p.count, 'vez', 'vezes')} · ${Math.round(p.share * 100)}%</div></div>`).join('')}
+        ${c.morePlaces ? `<div class="li-sub">e mais ${plural(c.morePlaces, 'descrição', 'descrições')}</div>` : ''}</div>
+      <div><div class="mini-title">Os maiores movimentos</div>
+        ${c.biggest.map(x => moveRow(x.t, `${dateLabel(x.t.date)} · ${esc(accountName(x.t.account_id))}`, eur(x.amount))).join('')}</div>
+    </div>`}`;
+  modal.open({ title: category, body, wide: true, onClose: () => dropChart('chart-category'), footer: [
+    { label: 'Ver os movimentos', onClick: () => openMovements({ movMode: 'all', [out ? 'movCatOut' : 'movCatIn']: [category] }) },
+    { label: 'Fechar', onClick: () => modal.close() }] });
+  if (!c.count) return;
+  dropChart('chart-category');   // se a janela anterior foi trocada por outra (o ✎ de um movimento), o gráfico dela ficou por apagar
+  const name = out ? 'Gastos' : 'Entradas';
+  drawChart('chart-category', {
+    type: 'bar',
+    data: { labels: c.months.map(m => monthShort(m.month)), datasets: [
+      ...(c.avg ? [{ type: 'line', label: 'Média', data: c.months.map(() => c.avg), borderColor: INK, backgroundColor: INK, borderWidth: 1.5,
+        borderDash: [5, 4], pointRadius: 0, pointHoverRadius: 0, pointStyle: 'line' }] : []),
+      barDataset(name, c.months.map(m => m.amount), SERIES[out ? 1 : 0], { pointStyle: 'rect' }),
+    ] },
+    options: { interaction: INDEX_HOVER, scales: { x: catAxis(), y: moneyAxis({ beginAtZero: true }) },
+      plugins: { legend: { position: 'top', align: 'end', labels: { usePointStyle: true, pointStyleWidth: 18 } }, tooltip: { callbacks: { label: tooltipMoney,
+        title: i => { const m = c.months[i[0].dataIndex]; return monthLabel(m.month) + (m.month === now ? ' (ainda a meio)' : ''); } } } } },
+  });
 }
 
 // Mostra na tabela dos Movimentos os que têm este texto: pesquisa em "Sempre", sem filtros de conta nem de categoria
@@ -3157,6 +3241,165 @@ function flowDiagram(f) {
     aria-label="${esc(`De onde veio: ${said(f.sources)}. Para onde foi: ${said(f.targets)}.`)}">${svg.join('')}</svg></div>`;
 }
 
+// ── o mapa do ano (yearMap no calc.js): um calendário pequeno por mês e um quadradinho por dia, com a cor pelos gastos ──
+const dayMonthLabel = iso => `${Number(iso.slice(8, 10))} de ${MONTHS_PT[Number(iso.slice(5, 7)) - 1]}`;
+function yearMapPanel(m) {
+  if (!m.top) return '';   // um ano sem gastos não tem mapa
+  // Os 366 dias são botões, mas só um (o último) entra na ordem do Tab; as setas passam de dia em dia (ver o keydown)
+  const last = m.days.filter(d => !d.state).pop().date;
+  const cell = d => {
+    if (d.state) return `<span class="ymap-day ${d.state}"></span>`;
+    const label = `${CAL_WEEKDAYS[d.weekday]}, ${dateLabel(d.date)}: ${d.spent ? eur(d.spent) : 'sem gastos'}`;
+    return `<button type="button" class="ymap-day l${d.level}" data-day="${d.date}" tabindex="${d.date === last ? 0 : -1}" title="${label}" aria-label="${label}"></button>`;
+  };
+  const months = MONTHS_SHORT.map((name, i) => {
+    const days = m.days.filter(d => Number(d.date.slice(5, 7)) === i + 1), later = days.every(d => d.state === 'later');
+    return `<div class="ymap-month${later ? ' later' : ''}"><div class="ymap-name">${name}</div>
+      <div class="ymap-grid">${'<span></span>'.repeat(days[0].weekday)}${days.map(cell).join('')}</div></div>`;
+  }).join('');
+  // a legenda diz até quanto vai cada cor; com os valores escondidos, só "menos" e "mais"
+  const levels = m.levels.filter(l => l > 0);
+  const key = (l, text) => `<span><i class="ymap-day l${l}"></i>${text}</span>`;
+  const legend = (m.levels.includes(0) ? key(0, 'sem gastos') : '') + (privateMode
+    ? levels.map((l, i) => key(l, i === 0 ? 'menos' : i === levels.length - 1 ? 'mais' : '')).join('')
+    : levels.map(l => key(l, l === 4 ? `mais de ${eurShort(m.limits[2])}` : `até ${eurShort(m.limits[l - 1])}`)).join(''));
+  const s = m.streak;
+  const facts = [`O dia com mais gastos foi ${dayMonthLabel(m.top.date)}: <b>${eur(m.top.spent)}</b>.`,
+    m.free ? `Em ${plural(m.total, 'dia', 'dias')}, <b>${m.free}</b> sem gastos${s.days > 1
+      ? ` (o máximo seguido: ${s.days} dias, de ${dayMonthLabel(s.from)} a ${dayMonthLabel(s.to)})` : ''}.` : 'Não houve nenhum dia sem gastos.'];
+  return `<div class="panel year-section"><div class="panel-header"><div><div class="panel-title">Mapa do ano</div>
+      <div class="li-sub">os gastos de cada dia: quanto mais forte a cor, mais gastaste<span class="no-print">. Carrega num dia para veres os movimentos</span></div></div></div>
+    <div class="ymap" id="year-map">${months}</div>
+    <div class="ymap-legend">${legend}</div>
+    <div class="chart-note year-note">${facts.join(' ')} Sem investimentos nem amortizações, como nos Gastos.</div></div>`;
+}
+// As setas do teclado no mapa: ← → um dia, ↑ ↓ uma semana
+$('#year-report').addEventListener('keydown', e => {
+  const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key], day = e.target.dataset?.day;
+  if (!step || !day) return;
+  e.preventDefault();
+  const next = $(`#year-map [data-day="${addDays(day, step)}"]`);
+  if (!next) return;
+  $$('#year-map [tabindex="0"]').forEach(d => { d.tabIndex = -1; });   // com o Tab só se chega a um dia
+  next.tabIndex = 0;
+  next.focus();
+});
+// A janela de um dia: todos os movimentos dele, primeiro os gastos (dayDetail no calc.js)
+function dayModal(date) {
+  const d = dayDetail(date);
+  const row = ({ t, amount }) => {
+    const back = round2(t.amount - amount), transfer = t.direction === 'transfer';
+    const sub = [transfer ? `${esc(accountName(t.account_id))} → ${esc(accountName(t.to_account_id))}` : `${esc(t.category)} · ${esc(accountName(t.account_id))}`,
+      back > 0 && `devolveram-te ${eur(back)}`].filter(Boolean).join(' · ');
+    return moveRow(t, sub, transfer ? eur(amount) : eurSigned(t.direction === 'in' ? amount : -amount), t.direction === 'in' ? 'pos' : t.direction === 'out' ? 'neg' : '');
+  };
+  modal.open({ title: `${CAL_WEEKDAYS[weekdayOf(date)]}, ${dayMonthLabel(date)} de ${date.slice(0, 4)}`,
+    body: d.list.length ? `<div class="modal-hint">${d.spent ? `Gastos do dia: <b>${eur(d.spent)}</b>` : 'Sem gastos neste dia.'}</div><div>${d.list.map(row).join('')}</div>`
+      : '<div class="empty">Sem movimentos neste dia.</div>',
+    footer: [{ label: 'Fechar', onClick: () => modal.close() }] });
+}
+
+// ════════ RETROSPETIVA DO ANO (yearStory no calc.js; o <dialog id="story"> do index.html) ════════
+// Os ecrãs passam-se com os botões, com as setas do teclado ou a carregar no ecrã (na parte esquerda volta atrás). Não andam
+// sozinhos: cada pessoa lê ao seu ritmo. O <dialog> prende o foco e fecha com Esc; também fecha no ✕ e a carregar fora.
+const story = { year: '', current: false, screens: [], i: 0 };
+function openStory(year) {
+  const s = yearStory(year);
+  if (!s) return;
+  Object.assign(story, s, { i: 0 });
+  $('#story').setAttribute('aria-label', `Retrospetiva de ${s.year}`);
+  $('#story').showModal();
+  drawStory();
+}
+function closeStory() { if ($('#story').open) $('#story').close(); }
+function stepStory(n) {
+  const i = story.i + n;
+  if (i < 0 || i >= story.screens.length) return;
+  story.i = i;
+  drawStory();
+}
+function drawStory() {
+  const { screens, i } = story, last = i === screens.length - 1;
+  $('#story-marks').innerHTML = screens.map((_, k) => `<span class="${k <= i ? 'on' : ''}"></span>`).join('');
+  $('#story-screen').innerHTML = `<div class="story-in" data-story-screen="${screens[i].id}">${STORY_SCREENS[screens[i].id](screens[i], story)}</div>`;
+  $('#story-screen').scrollTop = 0;   // num ecrã baixo, o anterior podia estar a meio: cada um começa em cima
+  $('#story-count').textContent = `${i + 1} de ${screens.length}`;
+  // o botão que deixa de servir passa o foco ao outro: num botão desativado, as setas do teclado deixavam de funcionar
+  $('#story-prev').disabled = i === 0;
+  $('#story-next').disabled = last;
+  if (i === 0) $('#story-next').focus();
+  else if (last) $('#story-prev').focus();
+}
+// O que se vê em cada ecrã. big = o número ou o nome em grande: a letra diminui com o comprimento (--chars), para caber numa linha
+// (um nome comprido parte por palavras)
+const storyBig = (text, cls = '') => `<div class="story-big ${cls}" style="--chars:${Math.max(8, ...text.split(' ').map(w => w.length))}">${esc(text)}</div>`;
+const storyMoney = (text, cls = '') => `<div class="story-big money ${cls}" style="--chars:${Math.max(8, text.length)}">${text}</div>`;
+const STORY_SCREENS = {
+  start: (x, s) => `<div class="story-kicker">Retrospetiva</div>${storyBig(`O teu ${s.year}`)}
+    <p>${x.count ? `${plural(x.count, 'movimento registado', 'movimentos registados')}${s.current ? ' até hoje' : ''}. ` : ''}Vamos ver como correu.</p>`,
+  networth: (x, s) => {
+    const from = x.startMonth === `${Number(s.year) - 1}-12` ? `no fim de ${Number(s.year) - 1}` : `no fim de ${monthLabel(x.startMonth)}`;
+    return `<div class="story-kicker">O teu património líquido ${x.diff > 0 ? 'cresceu' : 'desceu'}</div>${storyMoney(eurSigned(x.diff))}
+      <p>De ${eur(x.start)} ${from} para ${eur(x.end)} ${s.current ? 'hoje' : `no fim de ${s.year}`}${isFinite(x.share) ? ` (${pct(x.share, 0)})` : ''}.</p>${storyLine(x.series)}`;
+  },
+  month: x => {
+    const max = Math.max(...x.bars.map(b => b.rate || 0));
+    return `<div class="story-kicker">O mês em que poupaste mais</div>${storyBig(MONTHS_PT[Number(x.month.slice(5, 7)) - 1])}
+      <p>Não gastaste ${eur(x.saved)}: <b>${Math.round(x.rate * 100)}%</b> do que entrou.</p>
+      <div class="story-bars" aria-hidden="true">${x.bars.map(b => `<div class="story-bar${b.month === x.month ? ' best' : ''}">
+        <i style="height:${b.rate ? Math.max(2, Math.round(b.rate / max * 100)) : 0}%"></i><span>${MONTHS_SHORT[Number(b.month.slice(5, 7)) - 1]}</span></div>`).join('')}</div>
+      <p class="story-small">A taxa de poupança de cada mês completo.</p>`;
+  },
+  category: x => `<div class="story-kicker">A categoria do ano</div>${storyBig(x.category)}
+    <p>${eur(x.amount)}: <b>${Math.round(x.share * 100)}%</b> dos teus gastos, ${eurShort(x.perMonth)} por mês em média.</p>
+    ${x.top.length > 1 ? `<div class="story-top3">${x.top.map((c, k) => `<div class="${k ? '' : 'best'}"><span>${esc(c.category)}</span><span>${eurShort(c.amount)}</span>
+      <i style="width:${Math.max(2, Math.round(c.amount / x.top[0].amount * 100))}%"></i></div>`).join('')}</div>` : ''}`,
+  biggest: x => `<div class="story-kicker">O maior gasto</div>${storyMoney(eur(x.t.amount))}
+    <p><b>${esc(x.t.description || x.t.category)}</b>${x.t.description ? ` (${esc(x.t.category)})` : ''}, a ${dayMonthLabel(x.t.date)}.</p>`,
+  investments: x => `<div class="story-kicker">Os teus investimentos ${x.gain > 0 ? 'ganharam' : 'perderam'}</div>${storyMoney(eurSigned(x.gain))}
+    <p>${isFinite(x.ret) ? `<b>${pct(x.ret)}</b> no período. ` : ''}${x.net > 0 ? `Puseste lá ${eur(x.net)}.` : x.net < 0 ? `Tiraste de lá ${eur(-x.net)}.` : ''}</p>
+    ${x.best && x.best.gain > 0 ? `<p>O que ganhou mais: <b>${esc(x.best.name)}</b>, ${eurSigned(x.best.gain)}.</p>` : ''}`,
+  end: (x, s) => `<div class="story-kicker">Num relance</div>${storyBig(`O teu ${s.year}`)}
+    <dl class="story-list">${[['Entradas', eur(x.in)], ['Gastos', eur(x.out)], [x.saved < 0 ? 'Gastaste a mais' : 'Não gastaste', eur(Math.abs(x.saved)) + (x.saved > 0 && x.rate > 0 ? ` (${Math.round(x.rate * 100)}%)` : '')],
+      x.gain !== null && ['Investimentos', eurSigned(x.gain)], x.networth !== null && [s.current ? 'Património hoje' : 'Património no fim', eur(x.networth)]]
+      .filter(Boolean).map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
+    <button type="button" class="story-btn full" data-action="story-year">Ver o Resumo do ano</button>
+    <button type="button" class="story-again" data-action="story-again">Ver outra vez</button>`,
+};
+// A linha do património líquido, do início ao fim do ano (só o desenho: os números estão no texto por cima)
+function storyLine(series) {
+  if (series.length < 3) return '';
+  const W = 320, H = 110, vals = series.map(x => x.value), min = Math.min(...vals), range = Math.max(...vals) - min || 1;
+  const pts = vals.map((v, i) => [6 + i / (vals.length - 1) * (W - 12), H - 8 - (v - min) / range * (H - 16)].map(n => n.toFixed(1)));
+  const [ex, ey] = pts[pts.length - 1];
+  return `<svg class="story-line" viewBox="0 0 ${W} ${H}" aria-hidden="true"><polyline points="${pts.map(p => p.join(',')).join(' ')}"/><circle cx="${ex}" cy="${ey}" r="5"/></svg>`;
+}
+$('#story-close').addEventListener('click', closeStory);
+$('#story-prev').addEventListener('click', () => stepStory(-1));
+$('#story-next').addEventListener('click', () => stepStory(1));
+$('#story').addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); stepStory(e.key === 'ArrowRight' ? 1 : -1); }
+});
+$('#story').addEventListener('click', e => { if (e.target.id === 'story') closeStory(); });   // o fundo escuro à volta é do <dialog>
+$('#story-screen').addEventListener('click', e => {
+  if (e.target.closest('button')) return;
+  const r = e.currentTarget.getBoundingClientRect();
+  stepStory(e.clientX < r.left + r.width / 3 ? -1 : 1);
+});
+// O cartão da página inicial, de 15 de dezembro a 31 de janeiro (storyOffer no calc.js); o ✕ dispensa-o neste aparelho
+function renderStoryCard() {
+  const o = storyOffer(dismissedAlerts());
+  $('#story-card').classList.toggle('hidden', !o);
+  if (!o) return;
+  $('#story-card').dataset.year = o.year;
+  $('#story-card-title').textContent = `O teu ${o.year}${o.current ? ' até agora' : ''}`;
+  $('#story-card-sub').textContent = 'O ano em poucos ecrãs: o património, o mês em que poupaste mais, a categoria do ano, o maior gasto e os investimentos.';
+}
+function dismissStory() {
+  rememberDismissed(`story-${$('#story-card').dataset.year}`);
+  renderStoryCard();
+}
+
 function renderYear() {
   const years = summaryYears();
   if (!years.includes(S.year)) S.year = years[years.length - 1];
@@ -3168,19 +3411,19 @@ function renderYear() {
   // n = meses para as médias: desde o primeiro movimento, se foi durante este ano (ver dataMonths no yearSummary)
   const r = yearSummary(S.year), p = r.period, t = r.totals, n = Math.max(1, p.dataMonths);
   const py = String(Number(p.year) - 1);
-  const dayMonth = iso => `${Number(iso.slice(8, 10))} de ${MONTHS_PT[Number(iso.slice(5, 7)) - 1]}`;
+  $('#year-story').classList.toggle('hidden', !yearStory(S.year, r));
   const monthName = ym => MONTHS_PT[Number(ym.slice(5, 7)) - 1];
   const endMonth = Number(p.to.slice(5, 7));
   // com que se compara: o ano anterior inteiro ou, no ano atual, de janeiro até ao mesmo dia
   const prevShort = !p.prev ? '' : !p.current ? py : endMonth === 1 ? `jan ${py}` : `jan–${MONTHS_SHORT[endMonth - 1]} ${py}`;
-  const prevTitle = !p.prev ? '' : p.current ? `De 1 de janeiro a ${dayMonth(p.prev.end)} de ${py} (o mesmo período do ano anterior)` : `${py}, o ano inteiro`;
+  const prevTitle = !p.prev ? '' : p.current ? `De 1 de janeiro a ${dayMonthLabel(p.prev.end)} de ${py} (o mesmo período do ano anterior)` : `${py}, o ano inteiro`;
   const startHead = `Fim de ${py}`, endHead = p.current ? `Hoje (${dateLabel(p.end).slice(0, 5)})` : `Fim de ${p.year}`;
   const dash = '<span class="muted">—</span>';
   const change = (cur, base) => (base > 0 ? (cur - base) / base : NaN);
 
   const head = `<div class="year-head">
     <div><h1 class="year-title">Resumo de ${p.year}</h1>
-      <div class="year-period">${p.current ? `De 1 de janeiro a ${dayMonth(p.end)} de ${p.year}: o ano ainda não acabou, os números são até hoje`
+      <div class="year-period">${p.current ? `De 1 de janeiro a ${dayMonthLabel(p.end)} de ${p.year}: o ano ainda não acabou, os números são até hoje`
         : `O ano inteiro, de 1 de janeiro a 31 de dezembro de ${p.year}`}</div></div>
     <div class="year-made">Ledger · ${dateLabel(todayISO())}</div>
   </div>`;
@@ -3305,7 +3548,7 @@ function renderYear() {
       <div class="table-wrap"><table class="data">
         <thead><tr><th>Categoria</th><th class="num">${out ? 'Gasto' : 'Valor'}</th><th class="year-share-col">Peso</th><th class="num">Por mês</th>
           ${list[0].prev !== null ? `<th class="num" title="${esc(prevTitle)}">Face a ${esc(prevShort)}</th>` : ''}${withBudget ? '<th class="num" title="O limite por mês × 12 ou o limite por ano, como nos Movimentos num ano">Orçamento do ano</th>' : ''}</tr></thead>
-        <tbody>${list.map(c => `<tr><td>${esc(c.category)}</td><td class="num">${eur(c.amount)}</td>
+        <tbody>${list.map(c => `<tr><td>${catLink(c.category, out ? 'out' : 'in', p.to)}</td><td class="num">${eur(c.amount)}</td>
           <td><div class="year-share"><div class="progress"><div style="width:${Math.round(c.share * 100)}%"></div></div><span>${Math.round(c.share * 100)}%</span></div></td>
           <td class="num">${eurShort(c.amount / n)}</td>${prevCell(c)}${budgetCell(c)}</tr>`).join('')}
           <tr class="year-total"><td>Total</td><td class="num">${eur(total)}</td><td></td><td class="num">${eurShort(total / n)}</td>
@@ -3349,7 +3592,7 @@ function renderYear() {
   const flow = mf ? `<div class="panel year-section"><div class="panel-header"><div><div class="panel-title">Para onde foi o dinheiro</div>
       <div class="li-sub">o que entrou e onde acabou: gastos (já sem o que te devolveram), investido, amortizado e o que ficou nas contas</div></div></div>
     ${flowDiagram(mf)}</div>` : '';
-  $('#year-report').innerHTML = head + stats + highlights + flow + networth + monthly + catTable('Gastos por categoria', r.outCats, true)
+  $('#year-report').innerHTML = head + stats + highlights + flow + networth + monthly + yearMapPanel(yearMap(S.year)) + catTable('Gastos por categoria', r.outCats, true)
     + catTable('Entradas por categoria', r.inCats, false) + investments + loanSection;
 }
 
@@ -3367,7 +3610,7 @@ $('#adm-filter').addEventListener('change', e => { S.adminUser = e.target.value;
 // Um único "listener" para a página toda (delegação de eventos): funciona também para botões
 // criados depois, dentro das tabelas. O atributo diz o que fazer (ex.: data-edit-tx="<id>").
 document.addEventListener('click', e => {
-  const el = e.target.closest('[data-action],[data-edit-acc],[data-edit-tx],[data-del-tx],[data-edit-inv],[data-sell-inv],[data-inv-focus],[data-tag],[data-due-paid],[data-edit-imv],[data-del-imv],[data-edit-loan],[data-sim-loan],[data-edit-prop],[data-edit-goal],[data-goal-reserve],[data-del-gres],[data-alert-act],[data-alert-dismiss],[data-close-acc],[data-close-check]');
+  const el = e.target.closest('[data-action],[data-edit-acc],[data-edit-tx],[data-del-tx],[data-edit-inv],[data-sell-inv],[data-inv-focus],[data-tag],[data-due-paid],[data-edit-imv],[data-del-imv],[data-edit-loan],[data-sim-loan],[data-edit-prop],[data-edit-goal],[data-goal-reserve],[data-del-gres],[data-alert-act],[data-alert-dismiss],[data-close-acc],[data-close-check],[data-cat-open],[data-day]');
   if (!el) return;
   const d = el.dataset;
   if (d.invFocus) { e.preventDefault(); S.invFilter = d.invFocus; renderInvestments(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
@@ -3390,6 +3633,8 @@ document.addEventListener('click', e => {
   if (d.alertDismiss) return dismissAlert(d.alertDismiss);
   if (d.closeAcc) return toggleCloseAccount(el);
   if (d.closeCheck) return balanceCheckModal(d.closeCheck, lastDayOf(d.closeMonth));
+  if (d.catOpen !== undefined) return categoryModal(d.catOpen, d.catDir, d.catTo);
+  if (d.day) return dayModal(d.day);
   switch (d.action) {
     case 'acc-new': return accountForm();
     case 'acc-check': return balanceCheckModal();
@@ -3414,6 +3659,11 @@ document.addEventListener('click', e => {
     case 'close-others': return showOthers(d.closeMonth);
     case 'alloc-targets': return allocTargetsModal();
     case 'year-print': return window.print();
+    case 'year-story': return openStory(S.year);
+    case 'story-card': return openStory($('#story-card').dataset.year);
+    case 'story-dismiss': return dismissStory();
+    case 'story-again': story.i = 0; return drawStory();
+    case 'story-year': S.year = story.year; closeStory(); if (S.tab === 'year') renderYear(); else go('year'); return;
     case 'import': return openImport(d.format);
     case 'export': return exportCSV(d.format);
   }
@@ -3458,6 +3708,7 @@ for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'
 function checkIdle() {
   if (!store.get('refreshToken') || !idleShouldHide(lastActivity, Date.now(), privateMode)) return;
   modal.close();   // uma janela aberta (o simulador, um formulário) também tinha valores à vista
+  closeStory();
   setPrivateMode(true);
   updatePrivateButton();
   destroyCharts();

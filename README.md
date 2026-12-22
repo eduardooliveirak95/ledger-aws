@@ -9,7 +9,8 @@ App de finanças pessoais: as contas, os investimentos, os créditos e os imóve
 - **Investimentos:** quanto investiste, quanto vale, o ganho e a rentabilidade por ano, a alocação com alvos e a simulação de uma venda. Em "Ano", o que investiste, vendeste e ganhaste nesse ano. Um investimento já todo vendido fecha-se (o histórico fica); só um vazio se apaga.
 - **Créditos:** quanto deves e quanto foi juro, a taxa de esforço, e as simulações de amortizar (contra investir) e de a taxa subir.
 - **Património:** os imóveis, quanto valem e quanto deles já é teu.
-- **Resumo do ano:** o ano num relance, comparado com o anterior, para imprimir ou guardar em PDF.
+- **Resumo do ano:** o ano num relance, comparado com o anterior, para imprimir ou guardar em PDF. O mapa do ano mostra em que dias gastaste mais (carrega num dia para veres os movimentos) e o botão "Retrospetiva" conta o ano em poucos ecrãs; de 15 de dezembro a 31 de janeiro, também aparece na página inicial.
+- **Uma categoria a fundo:** carrega numa barra do gráfico "Gastos por categoria", ou no nome da categoria nos orçamentos e no Resumo do ano, para veres os últimos 12 meses, a média, onde gastas mais e os maiores movimentos.
 
 ## O que precisas de saber
 

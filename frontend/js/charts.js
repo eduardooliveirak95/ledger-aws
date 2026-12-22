@@ -40,7 +40,11 @@ applyChartTheme();
 
 // Apaga todos os gráficos (voltam a ser criados, com as cores novas, no próximo desenho)
 function destroyCharts() {
-  for (const id of Object.keys(charts)) { charts[id].destroy(); delete charts[id]; }
+  for (const id of Object.keys(charts)) dropChart(id);
+}
+// Apaga um só gráfico, se existir: os que estão dentro de uma janela ficam presos ao <canvas> dela e apagam-se quando ela fecha
+function dropChart(id) {
+  if (charts[id]) { charts[id].destroy(); delete charts[id]; }
 }
 
 // Eixo de valores em euros (com grelha e rótulos compactos: 1,2k €)
