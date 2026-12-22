@@ -670,6 +670,26 @@ table.budget-edit td.budget-cap { width: 240px; }
 .budget-bar.ok > div { background: var(--pos); }
 .budget-bar.near > div { background: var(--warn); }
 .budget-bar.over > div { background: var(--neg); }
+/* Diferenças com uma barra (diffRows): o nome, a barra e o valor com o sinal. Nos Movimentos, "Porque é que este mês foi
+   diferente?" (os gastos e as entradas lado a lado); no Resumo do ano e numa janela da página inicial, "De onde veio o
+   crescimento" (.growth, com o valor do início e o do fim). Em ecrãs estreitos a barra passa para baixo do nome. */
+.why-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 20px 40px; padding: 6px 20px 18px; }
+.why-cols > :only-child .diff-row { grid-template-columns: minmax(0, 260px) minmax(40px, 1fr) minmax(84px, auto); }   /* só um lado: a barra perto do nome */
+.why-head { margin-bottom: 6px; font-size: 14px; }
+.diff-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(40px, 1fr) minmax(84px, auto); align-items: center; gap: 4px 16px; padding: 7px 0; }
+.diff-name { min-width: 0; overflow-wrap: anywhere; }
+.diff-row .li-name { font-size: 14px; }
+.diff-row .num, .diff-edge .num { text-align: right; white-space: nowrap; font-weight: var(--num-weight); font-stretch: var(--num-stretch); }
+.diff-row .progress > div { background: var(--muted); }
+.diff-row .progress.pos > div { background: var(--pos); }
+.diff-row .progress.neg > div { background: var(--neg); }
+.growth .diff-row { grid-template-columns: minmax(0, 2.4fr) minmax(40px, 1fr) minmax(110px, auto); }
+.diff-edge { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 9px 0; font-size: 14px; font-weight: 600; }
+.diff-edge:first-child { border-bottom: 1px solid var(--border); }
+.diff-edge:last-child { border-top: 1px solid var(--border2); }
+.growth-seg { align-self: flex-start; }
+.growth-text { font-size: 15px; line-height: 1.5; }
+.panel-btns { display: flex; flex-wrap: wrap; gap: 8px; }
 /* Metas de poupança (página inicial): barra verde quando já se chegou ou o ritmo chega para o prazo, laranja quando não
    chega, vermelha quando o prazo passou; sem prazo, a cor normal das barras */
 .goal-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 22px 28px; padding: 8px 20px 18px; }
@@ -1134,6 +1154,11 @@ table.grid-edit .num { font-stretch: var(--num-stretch); text-align: right; colo
   .ymap-legend { padding: 12px 16px 0; }
   .cat-nums { grid-template-columns: 1fr 1fr; }
   .cat-cols { grid-template-columns: minmax(0, 1fr); }
+  .why-cols { padding: 6px 16px 16px; }
+  .diff-row, .growth .diff-row, .why-cols > :only-child .diff-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .diff-row .progress { order: 1; grid-column: 1 / -1; height: 6px; }
+  .growth-seg { align-self: stretch; }
+  .growth-seg button { flex: 1; }
   .story-card { flex-wrap: wrap; padding: 14px 10px 14px 16px; }   /* o botão passa para baixo do texto */
   .story-card .btn { order: 1; flex-basis: 100%; margin-right: 6px; }
   .story { width: 100vw; height: 100dvh; max-height: none; border-radius: 0; }
@@ -1154,7 +1179,7 @@ table.grid-edit .num { font-stretch: var(--num-stretch); text-align: right; colo
   .table-wrap { max-height: none; overflow: visible; }
   table.data th { position: static; }
   table.data tr:hover td { background: none; }
-  table.data tr, .stat, .year-head, .year-bars, .year-highlights li, .flow { break-inside: avoid; }
+  table.data tr, .stat, .year-head, .year-bars, .year-highlights li, .flow, .diff-row { break-inside: avoid; }
   .flow-wrap { overflow: visible; }
   .panel-header { break-after: avoid; }
   .year-report { display: block; margin-top: 0; }

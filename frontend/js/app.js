@@ -475,6 +475,54 @@ function renderNetWorthChart() {
   }, 'O gráfico aparece quando tiveres movimentos ou investimentos em mais de um mês.');
   // os valores antigos dos imóveis são estimados (ver propertyValueAt): diz-se por baixo do gráfico
   $('#nw-chart-note').classList.toggle('hidden', !enough || !D.properties.length);
+  $('#nw-growth').classList.toggle('hidden', !enough);
+}
+
+// ── de onde veio o crescimento do património (netWorthGrowth no calc.js) ──
+// No Resumo do ano (também no PDF) e na janela do botão "De onde veio?" do gráfico. Do que havia no início ao que há no fim, uma
+// linha por parte; as que não tiverem nada não aparecem. As partes somam a variação ao cêntimo.
+function growthBlock(g, startLabel, endLabel) {
+  const where = g.inInvestments ? `${eurSigned(g.inAccounts)} nas contas e ${eurSigned(g.inInvestments)} nos investimentos`
+    : g.saved >= 0 ? 'o que ficou nas contas' : 'o que saiu das contas';
+  const parts = [
+    [g.saved, g.saved >= 0 ? 'Poupaste' : 'Usaste do que já tinhas', where + (g.amortized ? `; sem os ${eur(g.amortized)} que amortizaste, que contam na dívida` : '')],
+    [g.gain, g.gain >= 0 ? 'Os investimentos renderam' : 'Os investimentos perderam', 'sem contar com o que lá puseste ou tiraste'],
+    [g.debtPaid, g.debtPaid >= 0 ? 'Dívida que pagaste' : 'A dívida subiu', g.debtPaid >= 0 ? 'sem os juros' : ''],
+    [g.homeGain, g.homeGain >= 0 ? 'Os imóveis valorizaram' : 'Os imóveis desvalorizaram', 'estimativa, desde o preço de compra'],
+    [g.bought, 'Imóveis que compraste', 'ao preço de compra'],
+    [g.newDebt, 'Créditos novos', 'o que pediste emprestado'],
+    [g.catchUp, 'Dívida já paga antes', 'não é deste período: só se soube com o primeiro saldo registado', true],
+  ].filter(([v]) => Math.abs(v) >= 0.005);
+  const rows = parts.map(([value, name, sub, neutral]) => ({ name, sub, value, text: eurSigned(value), cls: neutral ? '' : signClass(value) }));
+  const edge = (label, value) => `<div class="diff-edge"><span>${esc(label)}</span><b class="num">${eur(value)}</b></div>`;
+  return `<div class="growth">${edge(startLabel, g.start)}${diffRows(rows)}${edge(endLabel, g.end)}</div>`;
+}
+// "O teu património cresceu 1000 € (+10%)": a frase por cima das partes (HTML; a percentagem só faz sentido a partir de um
+// valor positivo)
+function growthText(g) {
+  if (Math.abs(g.diff) < 0.005) return 'O teu património ficou igual.';
+  return `O teu património ${g.diff > 0 ? 'cresceu' : 'desceu'} <b class="${signClass(g.diff)}">${eur(Math.abs(g.diff))}</b>${
+    g.start > 0 ? ` (${pct(g.diff / g.start, 0)})` : ''}.`;
+}
+function growthModal() {
+  const s = netWorthSeries(), periods = growthPeriods(s);
+  if (!periods.length) return;
+  const body = document.createElement('div');
+  body.style.cssText = 'display:flex;flex-direction:column;gap:14px';
+  const draw = id => {
+    const p = periods.find(x => x.id === id), g = netWorthGrowth(p.from, p.to, s);
+    body.innerHTML = `${periods.length > 1 ? `<div class="seg growth-seg">${periods.map(x =>
+      `<button type="button" data-growth="${x.id}" class="${x.id === id ? 'active' : ''}" aria-pressed="${x.id === id}">${x.label}</button>`).join('')}</div>` : ''}
+      <div class="growth-text">${growthText(g)}</div>${growthBlock(g, `Fim de ${monthLabel(p.from)}`, 'Hoje')}`;
+  };
+  body.addEventListener('click', e => {
+    const b = e.target.closest('[data-growth]');
+    if (!b) return;
+    draw(b.dataset.growth);
+    $(`[data-growth="${b.dataset.growth}"]`, body).focus();   // os botões foram desenhados outra vez: o foco fica no escolhido
+  });
+  draw(periods[0].id);
+  modal.open({ title: 'O que mudou no património', body, footer: [{ label: 'Fechar', onClick: () => modal.close() }] });
 }
 
 // ── simulador do futuro (botão "Simular o futuro" no gráfico do património; futureProjection no calc.js) ──
@@ -667,6 +715,41 @@ function markReceived(id) {
       save(refunds, round2(refunds.reduce((s, r) => s + r.amount, 0)) >= left);
     } },
   ] });
+}
+
+// ── diferenças com uma barra: "Porque é que este mês foi diferente?" e "De onde veio o crescimento" ──
+// Cada linha: { name (HTML já escapado), sub (texto), value, text (o valor escrito), cls (pos, neg ou nada) }. A barra maior é a do
+// maior valor, sem o sinal, e as outras vão à mesma escala. No modo privado as barras continuam, como nos orçamentos.
+function diffRows(rows) {
+  const max = Math.max(0, ...rows.map(r => Math.abs(r.value)));
+  return rows.map(r => `<div class="diff-row"><div class="diff-name"><div class="li-name">${r.name}</div>${r.sub ? `<div class="li-sub">${esc(r.sub)}</div>` : ''}</div>
+    <div class="progress ${r.cls}"><div style="width:${max > 0 ? Math.max(1, Math.round(Math.abs(r.value) / max * 100)) : 0}%"></div></div>
+    <div class="num ${r.cls}">${r.text}</div></div>`).join('');
+}
+
+// ── porque é que o mês foi diferente (painel dos Movimentos, só num mês; monthReasons no calc.js) ──
+// As categorias que explicam a diferença dos cartões para a média, com os mesmos filtros. Num mês normal não aparece.
+function renderReasons(filters) {
+  const r = S.movMode === 'month' ? monthReasons(S.movAnchor, filters) : null;
+  $('#why-panel').classList.toggle('hidden', !r);
+  if (!r) return;
+  const name = MONTHS_PT[Number(r.month.slice(5)) - 1] + (r.month.slice(0, 4) === thisMonth().slice(0, 4) ? '' : ` de ${r.month.slice(0, 4)}`);
+  $('#why-title').textContent = r.day ? 'Porque é que este mês está a ser diferente?' : `Porque é que ${name} foi diferente?`;
+  const filtered = filters.account || filters.catIn.length || filters.catOut.length || filters.text.trim();
+  $('#why-sub').textContent = `face à média dos ${r.months} meses anteriores` + (r.day ? `, até ao dia ${r.day}` : '')
+    + (r.later ? ', sem o que já registaste para os próximos dias' : '') + (filtered ? ' · com os filtros escolhidos' : '');
+  // nos gastos, subir é mau (vermelho); nas entradas, é bom (verde), como nos cartões
+  const side = (x, dir, verb) => {
+    if (!x) return '';
+    const cls = v => signClass(dir === 'out' ? -v : v);
+    const rows = x.rows.map(c => ({ name: c.category === null ? 'Transferências entre contas' : catLink(c.category, dir, r.month),
+      sub: `${eurShort(c.amount)} · média ${eurShort(c.avg)}`, value: c.diff, text: eurSignedShort(c.diff), cls: cls(c.diff) }));
+    if (x.rest && Math.abs(x.rest.diff) >= 1) rows.push({ name: x.rest.count === 1 ? 'Outra categoria' : `Outras ${x.rest.count} categorias`, sub: '',
+      value: x.rest.diff, text: eurSignedShort(x.rest.diff), cls: cls(x.rest.diff) });
+    return `<div><div class="why-head">${verb} <b class="${cls(x.diff)}">${x.diff > 0 ? 'mais' : 'menos'} ${eurShort(Math.abs(x.diff))}</b> do que a média</div>
+      ${diffRows(rows)}</div>`;
+  };
+  $('#why-body').innerHTML = side(r.out, 'out', 'Gastaste') + side(r.in, 'in', 'Entrou');
 }
 
 // ── previsão para o fim do mês (painel dos Movimentos; monthForecast no calc.js) ──
@@ -1383,6 +1466,7 @@ function renderMovements() {
     return isFinite(x) && { text: `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x)} p.p.`, cls: signClass(x) };
   });
 
+  renderReasons(filters);
   // Orçamentos do período (budgetStatus): em todas as contas, sem os filtros de categoria nem a pesquisa
   renderForecast();
   renderReceivables();
@@ -3501,6 +3585,13 @@ function renderYear() {
     </div>`;
   }
 
+  // ── de onde veio a variação do património (growthBlock) ──
+  const g = r.growth;
+  const growth = g && Math.abs(g.diff) >= 0.005 ? `<div class="panel year-section" id="year-growth"><div class="panel-header"><div>
+      <div class="panel-title">${g.diff > 0 ? 'De onde veio o crescimento' : 'Porque é que o património desceu'}</div>
+      <div class="li-sub">${growthText(g)}</div></div></div>
+    <div class="panel-body">${growthBlock(g, nw.startMonth === addMonths(p.from, -1) ? startHead : `Fim de ${monthLabel(nw.startMonth)}`, endHead)}</div></div>` : '';
+
   // ── mês a mês: barras das entradas e dos gastos (os 12 meses do ano) e a tabela ──
   const rowOf = Object.fromEntries(r.months.map(m => [m.month, m]));
   const all = monthRange(p.from, `${p.year}-12`);
@@ -3592,7 +3683,7 @@ function renderYear() {
   const flow = mf ? `<div class="panel year-section"><div class="panel-header"><div><div class="panel-title">Para onde foi o dinheiro</div>
       <div class="li-sub">o que entrou e onde acabou: gastos (já sem o que te devolveram), investido, amortizado e o que ficou nas contas</div></div></div>
     ${flowDiagram(mf)}</div>` : '';
-  $('#year-report').innerHTML = head + stats + highlights + flow + networth + monthly + yearMapPanel(yearMap(S.year)) + catTable('Gastos por categoria', r.outCats, true)
+  $('#year-report').innerHTML = head + stats + highlights + flow + networth + growth + monthly + yearMapPanel(yearMap(S.year)) + catTable('Gastos por categoria', r.outCats, true)
     + catTable('Entradas por categoria', r.inCats, false) + investments + loanSection;
 }
 
@@ -3639,6 +3730,7 @@ document.addEventListener('click', e => {
     case 'acc-new': return accountForm();
     case 'acc-check': return balanceCheckModal();
     case 'future': return futureModal();
+    case 'growth': return growthModal();
     case 'mov-calendar': return calendarModal();
     case 'tx-new': return txForm();
     case 'mov-history': return historyGrid();

@@ -4,7 +4,8 @@
 // sugerida, "Mais opções", apagar e "Anular", contas fechadas), o acesso anterior, o fecho do mês, a página inicial à medida e o
 // registo rápido; nas duas larguras, o número de coisas por ver, a grelha do período e o que fica escolhido nos Movimentos depois
 // de um F5, e os Investimentos num ano (Ano / Sempre, as setas, a grelha dos anos e o F5); no PC, os investimentos fechados; nas
-// duas larguras, a retrospetiva do ano, o mapa do ano e a janela de uma categoria (no telemóvel, com o tema escuro).
+// duas larguras, a retrospetiva do ano, o mapa do ano e a janela de uma categoria, e o que explica um mês diferente e o crescimento
+// do património (no telemóvel, com o tema escuro).
 // Um erro de JavaScript também conta como falha.
 //
 // Uso:  node tests/app.e2e.cjs [--out <pasta das capturas>]
@@ -1401,6 +1402,122 @@ async function runYearStory(browser, label, viewport, SITE) {
   await page.close();
 }
 
+// "Porque é que este mês foi diferente?" (Movimentos) e "De onde veio o crescimento" (página inicial e Resumo do ano). Os dados vão
+// de junho de há dois anos a dezembro do ano passado, com o "hoje" posto em cada passo.
+async function runReasons(browser, label, viewport, SITE) {
+  const mobile = viewport.width <= 960, Y = NOW.getFullYear() - 1, P = Y - 1, prefix = mobile ? 'telemovel' : 'pc';
+  const page = await browser.newPage({ viewport, colorScheme: mobile ? 'dark' : 'light' });
+  const { data } = await setup(page, false, label);
+  let seq = 8000;
+  const tx = (date, direction, amount, category, extra = {}) => ({ id: `TX_${date}_${hex(seq++)}`, kind: 'transaction', date, direction, amount, category,
+    description: 'Teste', account_id: ORDEM, approx: false, ...extra });
+  const ODD = '<img src=x onerror=alert(1)>';   // numa categoria: tem de aparecer escrito, nunca ser lido como HTML
+  const month = m => [tx(`${m}-01`, 'in', 1500, 'Salário'), tx(`${m}-02`, 'out', 400, 'Habitação'), tx(`${m}-08`, 'out', 100, 'Supermercado')];
+  Object.assign(data, { goals: [], reservations: [], alloc_targets: [],
+    transactions: [...[6, 7, 8, 9, 10, 11, 12].flatMap(m => month(`${P}-${pad(m)}`)), ...Array.from({ length: 12 }, (_, i) => month(`${Y}-${pad(i + 1)}`)).flat(),
+      tx(`${Y}-02-10`, 'out', 1000, 'Investimentos'), tx(`${Y}-03-10`, 'out', 500, 'Amortização'), tx(`${Y}-11-10`, 'out', 300, ODD), tx(`${Y}-11-20`, 'in', 1500, 'Subsídios'),
+      tx(`${Y}-12-10`, 'out', 90, 'Restauração'), tx(`${Y}-12-28`, 'out', 700, 'Habitação')],
+    inv_moves: [{ id: `IMV_${Y}-02-10_${hex(1)}`, kind: 'inv_move', investment_id: ETF, date: `${Y}-02-10`, move: 'contribution', amount: 1000, description: 'Aporte', approx: false }],
+    valuations: [{ id: `VAL_${hex(1)}_${Y}-12`, kind: 'valuation', investment_id: ETF, month: `${Y}-12`, value: 1150 }],
+    loan_balances: [[`${P}-12`, 90000], [`${Y}-12`, 88000]].map(([m, balance]) => ({ id: `LBAL_${hex(1)}_${m}`, kind: 'loan_balance', loan_id: CASA, month: m, balance, payment: 520, extra: 0 })),
+    properties: [{ ...data.properties[0], value: 132000, purchase_price: 120000, purchase_date: `${P}-12-10` }] });
+  await page.goto(SITE + '/');
+  await login(page);
+  const today = iso => page.evaluate(d => { todayISO = () => d; renderAll(); }, iso);
+  const text = async sel => (await page.locator(sel).first().textContent()).replace(/\s+/g, ' ').trim();
+  const rows = sel => page.$$eval(`${sel} .diff-row`, els => els.map(el => [el.querySelector('.li-name').textContent, el.querySelector('.num').textContent.replace(/\s/g, ''),
+    el.querySelector('.progress > div').getBoundingClientRect().width / el.querySelector('.progress').getBoundingClientRect().width]));
+  const list = r => r.map(x => x[0] + ' ' + x[1]).join(' | ');
+
+  // ── o mês ──
+  await today(`${Y}-12-20`);
+  await page.evaluate(d => { S.movMode = 'month'; S.movAnchor = d; }, `${Y}-12`);
+  await sideClick(page, mobile, '.side-link[data-go="mov"]');
+  let r = await rows('#why-body');
+  check(`${label}: no mês atual, o painel compara até hoje e deixa de fora o que está registado para depois`, await text('#why-title') === 'Porque é que este mês está a ser diferente?'
+    && await text('#why-sub') === 'face à média dos 12 meses anteriores, até ao dia 20, sem o que já registaste para os próximos dias'
+    && list(r) === `Restauração +90€ | ${ODD} −25€`, `${await text('#why-sub')} ${list(r)}`);
+  await page.click('#mov-period-nav [data-step="-1"]');
+  r = await rows('#why-body');
+  check(`${label}: num mês que acabou, as categorias dos gastos e das entradas que fugiram à média`, await text('#why-title') === 'Porque é que novembro foi diferente?'
+    && await text('#why-sub') === 'face à média dos 12 meses anteriores' && (await text('#why-body')).includes('Gastaste mais 300 € do que a média')
+    && (await text('#why-body')).includes('Entrou mais 1500 € do que a média') && list(r) === `${ODD} +300€ | Subsídios +1500€`, list(r));
+  check(`${label}: uma categoria com HTML aparece como texto e cada lado tem a barra maior cheia`, !(await page.locator('#why-body img').count())
+    && r.length === 2 && r.every(x => x[2] > 0.98), r.map(x => x[2]).join());
+  const colors = await page.$$eval('#why-body .diff-row .num', els => els.map(el => el.className));
+  check(`${label}: gastar mais é vermelho e entrar mais é verde`, colors.join() === 'num neg,num pos', colors.join());
+  check(`${label}: o painel do mês, sem scroll horizontal`, await noHorizontalScroll(page));
+  await page.locator('#why-panel').scrollIntoViewIfNeeded();
+  await shot(page, `${prefix}-mes-diferente`);
+  await page.click('#why-body .cat-link');
+  await pause(page, 400);
+  check(`${label}: carregar numa categoria do painel abre a janela dela`, (await text('#modal')).includes(ODD) && !(await page.locator('#modal img').count()));
+  await page.keyboard.press('Escape');
+  await pause(page);
+  await page.selectOption('#mov-filter-account', ORDEM);
+  check(`${label}: com um filtro, o painel diz que conta só com ele`, (await text('#why-sub')).endsWith('· com os filtros escolhidos'), await text('#why-sub'));
+  await page.selectOption('#mov-filter-account', '');
+  await page.evaluate(() => { setPrivateMode(true); renderAll(); });
+  r = await rows('#why-body');
+  check(`${label}: no modo privado, o painel do mês esconde os valores e mantém as barras`, !/\d+ €/.test(await text('#why-body')) && r[0][1] === '+•••€' && r[0][2] > 0.98, list(r));
+  await page.evaluate(() => { setPrivateMode(false); renderAll(); });
+  await page.click('#mov-period-nav [data-step="-1"]');
+  const normal = await visible(page, '#why-panel');
+  await page.click('#mov-period-nav [data-step="1"]');
+  const again = await visible(page, '#why-panel');
+  await page.click('#mov-period-mode [data-mode="year"]');
+  check(`${label}: num mês normal ou num ano, o painel não aparece`, !normal && again && !(await visible(page, '#why-panel')), `${normal} ${again}`);
+
+  // ── o património: na página inicial ──
+  await goHome(page, mobile);
+  await page.click('#nw-growth');
+  await pause(page, 300);
+  const YEAR = 'Poupaste +12610,00€ | Os investimentos renderam +150,00€ | Dívida que pagaste +2000,00€ | Os imóveis valorizaram +12000,00€';
+  r = await rows('#modal');
+  const edges = () => page.$$eval('#modal .diff-edge', els => els.map(el => el.textContent.replace(/\s+/g, ' ')).join(' | '));
+  check(`${label}: a janela "De onde veio?" separa a poupança, os investimentos, a dívida e os imóveis deste ano`, list(r) === YEAR
+    && (await text('#modal .growth-text')).startsWith('O teu património cresceu 26 760,00 €') && (await edges()).startsWith(`Fim de dezembro ${P}`), `${list(r)} ${await text('#modal .growth-text')}`);
+  check(`${label}: a poupança diz onde ficou e que a amortização conta na dívida`, await text('#modal .growth .li-sub')
+    === '+11 610,00 € nas contas e +1000,00 € nos investimentos; sem os 500,00 € que amortizaste, que contam na dívida', await text('#modal .growth .li-sub'));
+  check(`${label}: na janela, a barra maior é a da maior parte`, r[0][2] > 0.98 && r[1][2] < 0.05 && r[3][2] > 0.9 && r[3][2] < 0.98, r.map(x => x[2].toFixed(2)).join());
+  await shot(page, `${prefix}-crescimento`);
+  await page.click('#modal [data-growth="all"]');
+  r = await rows('#modal');
+  check(`${label}: "Desde o início" conta desde o primeiro mês, com a casa comprada e a dívida que já estava paga`, (await edges()).startsWith(`Fim de junho ${P}`)
+    && r.map(x => x[0]).join() === 'Poupaste,Os investimentos renderam,Dívida que pagaste,Os imóveis valorizaram,Imóveis que compraste,Dívida já paga antes'
+    && r[4][1] === '+120000,00€' && r[5][1] === '+30000,00€', `${await edges()} ${list(r)}`);
+  check(`${label}: ao mudar de período, o botão escolhido fica marcado e com o foco`, await page.evaluate(() => document.activeElement.dataset.growth === 'all'
+    && document.activeElement.getAttribute('aria-pressed') === 'true' && $$('#modal [data-growth].active').length === 1));
+  check(`${label}: a janela do crescimento cabe na largura`, await page.evaluate(() => $('#modal').scrollWidth <= $('#modal').clientWidth) && await noHorizontalScroll(page));
+  await page.keyboard.press('Escape');
+  await pause(page);
+
+  // ── o património: no Resumo do ano ──
+  await sideClick(page, mobile, '.side-link[data-go="year"]');
+  r = await rows('#year-growth');
+  const total = await page.$$eval('#year-report .year-total', trs => trs.map(tr => tr.textContent.replace(/\s/g, '')).find(x => x.includes('+26760,00€')));
+  check(`${label}: o Resumo do ano mostra as mesmas partes, que somam a variação da tabela`, list(r) === YEAR && !!total
+    && (await text('#year-growth .panel-title')) === 'De onde veio o crescimento' && (await text('#year-growth')).includes(`Fim de ${P}`), list(r));
+  check(`${label}: Resumo do ano com o crescimento, sem scroll horizontal`, await noHorizontalScroll(page));
+  await page.locator('#year-growth').scrollIntoViewIfNeeded();
+  await shot(page, `${prefix}-ano-crescimento`);
+  await page.evaluate(() => { D.valuations[0].value = 1; D.properties = []; D.loans = []; D.transactions = D.transactions.filter(t => t.direction === 'out'); renderAll(); });
+  r = await rows('#year-growth');
+  check(`${label}: num ano em que desceu, os textos e as cores dizem isso`, (await text('#year-growth .panel-title')) === 'Porque é que o património desceu'
+    && (await text('#year-growth .li-sub')).startsWith('O teu património desceu') && r.map(x => x[0]).join() === 'Usaste do que já tinhas,Os investimentos perderam'
+    && await page.locator('#year-growth .diff-row .num.neg').count() === 2, list(r));
+  // sem aportes, o texto por baixo não pode dizer que ficou nas contas o que saiu delas
+  await page.evaluate(() => { D.inv_moves = []; D.valuations = []; renderAll(); });
+  check(`${label}: com a poupança negativa e sem aportes, diz que saiu das contas`, await text('#year-growth .diff-row .li-sub')
+    === 'o que saiu das contas; sem os 500,00 € que amortizaste, que contam na dívida', await text('#year-growth .diff-row .li-sub'));
+  // só com um mês de dados não há crescimento para explicar
+  await today(`${P}-06-20`);
+  await page.evaluate(() => { D.transactions = D.transactions.filter(t => t.date < todayISO()); D.inv_moves = []; D.valuations = []; renderAll(); });
+  await goHome(page, mobile);
+  check(`${label}: com um só mês de dados não há "De onde veio?"`, !(await visible(page, '#nw-growth')) && await visible(page, '[data-action="future"]'));
+  await page.close();
+}
+
 // ── servidor local com os ficheiros do site ──
 const freePort = () => new Promise(res => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
 async function waitFor(url, ms = 10000) {
@@ -1432,6 +1549,8 @@ async function waitFor(url, ms = 10000) {
     await runInvClose(browser, SITE);
     await runYearStory(browser, 'retrospetiva e mapa (pc)', { width: 1280, height: 860 }, SITE);
     await runYearStory(browser, 'retrospetiva e mapa (telemóvel)', { width: 390, height: 844 }, SITE);
+    await runReasons(browser, 'o que mudou (pc)', { width: 1280, height: 860 }, SITE);
+    await runReasons(browser, 'o que mudou (telemóvel)', { width: 390, height: 844 }, SITE);
     await runNonAdmin(browser, SITE);
   } catch (e) {
     check('o teste chegou ao fim', false, e.message.split('\n')[0]);

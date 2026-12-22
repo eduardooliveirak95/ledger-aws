@@ -524,6 +524,15 @@ function totalsWithRate(txs, account) {
   return { ...t, rate: t.in > 0 ? t.saved / t.in : NaN };
 }
 
+/** Os meses da média com que se compara um mês: os 12 anteriores, só desde o primeiro movimento. { from, to, months } ou null
+ *  se não houver nenhum. É a mesma nos cartões (movComparison) e em "Porque é que este mês foi diferente?" (monthReasons). */
+function averageWindow(month) {
+  const first = firstTxMonth(), to = addMonths(month, -1);
+  if (!first || first > to) return null;
+  const from = [addMonths(month, -12), first].sort().pop();
+  return { from, to, months: monthRange(from, to).length };
+}
+
 /**
  * Com que se comparam os cartões dos Movimentos (com os mesmos filtros de conta, categorias e pesquisa):
  *   mês    -> avg: a média por mês dos 12 meses anteriores (só desde o primeiro movimento) e
@@ -544,10 +553,9 @@ function movComparison(mode, anchor, filters) {
   const upToDay = t => !current || Number(t.date.slice(8, 10)) <= day;
   if (mode === 'month') {
     const upTo = current ? ` (até ao dia ${day})` : '';
-    const from = [addMonths(anchor, -12), first].sort().pop(), to = addMonths(anchor, -1);
-    const months = monthRange(from, to).length;
-    if (months) {
-      const t = sum(from, to, upToDay);
+    const w = averageWindow(anchor);
+    if (w) {
+      const { months } = w, t = sum(w.from, w.to, upToDay);
       out.avg = { short: 'à média', of: 'a média', title: `${months === 1 ? 'O mês anterior' : `Média dos ${months} meses anteriores`}${upTo}`,
         totals: { ...t, in: t.in / months, out: t.out / months, net: t.net / months } };
     }
@@ -577,6 +585,58 @@ function changeLabel(x, c) {
   if (!(x > 2)) return { value: pct(x, 0), rest: `face ${c.short}` };
   const r = 1 + x;
   return { value: `${r < 10 ? String(Math.round(r * 10) / 10).replace('.', ',') : Math.round(r)}×`, rest: c.of };
+}
+
+// ════════ PORQUE É QUE O MÊS FOI DIFERENTE ════════
+
+// As entradas e os gastos por categoria, com as mesmas regras do flowTotals (a soma dá o in e o out dele). Numa só conta, as
+// transferências de e para as outras contas também contam lá: ficam juntas na chave null, que não é uma categoria.
+function flowsByCategory(txs, account = '') {
+  const out = { in: new Map(), out: new Map() }, ctx = refundCtx();
+  for (const t of txs) {
+    const e = txEffect(t, account);
+    if (!e || refundOf(t, ctx.targets) || (e < 0 && isSavingOut(t))) continue;
+    const map = e > 0 ? out.in : out.out, key = t.direction === 'transfer' ? null : t.category;
+    map.set(key, (map.get(key) || 0) + (e > 0 ? e : -e - refundedPart(t, ctx)));
+  }
+  return out;
+}
+
+const REASON_MIN = 50, REASON_SHARE = 0.1, REASON_ROWS = 5;
+
+/**
+ * "Porque é que este mês foi diferente?" (Movimentos, num mês): as categorias que explicam a diferença entre o mês e a média
+ * por mês dos 12 anteriores (averageWindow, a dos cartões), com os mesmos filtros. No mês atual, os dois lados só contam até
+ * hoje: o mês sem o já registado para os próximos dias (later = há disso) e os outros até ao mesmo dia. Com menos de 3 meses
+ * antes não se sabe o que é normal, e um mês que ainda não chegou não tem nada para explicar: null.
+ * { month, months (os da média), day (o dia até onde se conta; null num mês que já acabou), later, out, in }. out (gastos) e in
+ * (entradas) são null se a diferença for pequena (menos de 50 € ou de 10% da média) ou se só houver uma categoria (não há nada
+ * para explicar); senão { total, avg, diff, rows, rest }: rows = as 5 categorias com a maior diferença, para cima ou para
+ * baixo ({ category, amount, avg, diff }; category null = transferências entre contas), e rest = as outras juntas
+ * ({ count, diff }; null se não sobrar nenhuma). As diferenças somam o diff. Sem out nem in, null.
+ */
+function monthReasons(month, filters = {}) {
+  const w = averageWindow(month), today = todayISO();
+  if (!w || w.months < 3 || month > ymOf(today)) return null;
+  const day = month === ymOf(today) ? Number(today.slice(8, 10)) : null, upTo = t => day === null || Number(t.date.slice(8, 10)) <= day;
+  const inMonth = filterTx({ ...filters, from: month, to: month }), current = inMonth.filter(upTo);
+  const cur = flowsByCategory(current, filters.account), old = flowsByCategory(filterTx({ ...filters, from: w.from, to: w.to }).filter(upTo), filters.account);
+  const side = dir => {
+    const all = [...new Set([...cur[dir].keys(), ...old[dir].keys()])].map(category => {
+      const amount = round2(cur[dir].get(category) || 0), avg = round2((old[dir].get(category) || 0) / w.months);
+      return { category, amount, avg, diff: round2(amount - avg) };
+    });
+    const sum = (key, list = all) => round2(list.reduce((s, x) => s + x[key], 0));
+    const total = sum('amount'), avg = sum('avg'), diff = sum('diff');
+    if (all.length < 2 || Math.abs(diff) < REASON_MIN || Math.abs(diff) < avg * REASON_SHARE) return null;
+    // as que ficaram a menos de 1 € da média não explicam nada: vão para as outras. Uma só a sobrar mostra-se pelo nome
+    const ranked = all.sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff) || String(a.category).localeCompare(String(b.category), 'pt'));
+    const big = ranked.filter(x => Math.abs(x.diff) >= 1);
+    const rows = big.slice(0, big.length === REASON_ROWS + 1 ? REASON_ROWS + 1 : REASON_ROWS), others = ranked.slice(rows.length);
+    return { total, avg, diff, rows, rest: others.length ? { count: others.length, diff: sum('diff', others) } : null };
+  };
+  const out = side('out'), inn = side('in');
+  return out || inn ? { month, months: w.months, day, later: current.length < inMonth.length, out, in: inn } : null;
 }
 
 // ════════ ORÇAMENTOS ════════
@@ -1507,6 +1567,69 @@ function propertyValueAt(p, ym, now) {
   return round2(p.purchase_price + (p.value - p.purchase_price) * monthsDiff(bought, ym) / monthsDiff(bought, now));
 }
 
+/**
+ * De onde veio o crescimento do património líquido entre o fim do mês from e o fim do mês to (no mês atual, hoje), com os
+ * números da netWorthSeries (s). As partes somam o diff ao cêntimo:
+ *   saved      o que juntaste: a variação das contas (inAccounts) + os aportes − os resgates (inInvestments). O dinheiro que passa
+ *              das contas para um investimento, ou ao contrário, não conta como ganho nem como perda
+ *   gain       o que os investimentos renderam: a variação do valor − os aportes líquidos
+ *   debtPaid   quanto baixou a dívida dos créditos (negativo se subiu), também com as amortizações extra
+ *   homeGain   a valorização dos imóveis (propertyValueAt: em linha reta desde o preço de compra)
+ *   bought     o preço dos imóveis comprados no período · newDebt = o montante dos créditos que começaram nele (negativo)
+ *   catchUp    um crédito antigo cujo primeiro saldo só foi registado no período: até lá contava o montante inicial, e o que já
+ *              estava pago antes não é deste período
+ * amortized = as amortizações que saíram das contas no período (baixam o saved e estão no debtPaid). null se não houver dados
+ * num dos dois meses ou se from não for antes de to.
+ */
+function netWorthGrowth(from, to, s = netWorthSeries()) {
+  const a = s.months.indexOf(from), b = s.months.indexOf(to), now = thisMonth();
+  if (a < 0 || b <= a) return null;
+  const change = key => round2(s[key][b] - s[key][a]), within = ym => ym > from && ym <= to;
+  const ids = new Set(investmentIds(''));
+  const inInvestments = round2(D.inv_moves.filter(x => ids.has(x.investment_id) && within(ymOf(x.date)))
+    .reduce((sum, x) => sum + (x.move === 'contribution' ? x.amount : -x.amount), 0));
+
+  let homeGain = 0, bought = 0;
+  for (const p of D.properties) {
+    const before = propertyValueAt(p, from, now), end = propertyValueAt(p, to, now);
+    const isNew = p.purchase_date && ymOf(p.purchase_date) > from && end > 0;   // antes da compra valia 0: o preço não é valorização
+    const base = isNew ? p.purchase_price ?? end : before;
+    if (isNew) bought += base;
+    homeGain += end - base;
+  }
+
+  let debtPaid = 0, newDebt = 0, catchUp = 0;
+  for (const l of D.loans) {
+    const before = loanBalanceAt(l, from), end = to === now ? loanCurrent(l) : loanBalanceAt(l, to), start = ymOf(l.start_date);
+    if (start > from) {   // começou no período (ou ainda não começou: 0 e 0)
+      if (start <= to || to === now) { newDebt -= l.principal; debtPaid += l.principal - end; }
+      continue;
+    }
+    const first = D.loan_balances.filter(x => x.loan_id === l.id).sort((x, y) => x.month.localeCompare(y.month))[0];
+    const known = first && within(first.month) ? first.balance : before;
+    catchUp += before - known;
+    debtPaid += known - end;
+  }
+
+  const last = to === now ? todayISO() : `${to}-31`;
+  const amortized = flowTotals(D.transactions.filter(t => ymOf(t.date) > from && t.date <= last)).amortized;
+  const inAccounts = change('accounts');
+  return { from, to, start: s.total[a], end: s.total[b], diff: change('total'), saved: round2(inAccounts + inInvestments), inAccounts, inInvestments,
+    gain: round2(change('investments') - inInvestments), debtPaid: round2(debtPaid), homeGain: round2(homeGain), bought: round2(bought),
+    newDebt: round2(newDebt), catchUp: round2(catchUp), amortized };
+}
+
+/** Os períodos da janela "De onde veio?" da página inicial: este ano, os últimos 12 meses e desde o início, até hoje. Se os
+ *  dados começaram depois do início de um período, conta desde o primeiro mês com dados; os que ficarem iguais a outro não se
+ *  repetem. [{ id, label, from, to }]; vazio com menos de dois meses de dados. */
+function growthPeriods(s = netWorthSeries()) {
+  const now = thisMonth(), first = s.months[0];
+  if (s.months.length < 2) return [];
+  const list = [['year', 'Este ano', `${Number(now.slice(0, 4)) - 1}-12`], ['12m', 'Últimos 12 meses', addMonths(now, -12)], ['all', 'Desde o início', first]]
+    .map(([id, label, from]) => ({ id, label, from: from > first ? from : first, to: now }));
+  return list.filter((x, i) => list.findIndex(y => y.from === x.from) === i);
+}
+
 // ════════ METAS DE POUPANÇA ════════
 // Uma meta é um valor que se quer juntar (fundo de emergência, entrada da casa…), com ou sem prazo (um mês). Conta de uma
 // de duas formas (source):
@@ -2013,6 +2136,7 @@ function moneyFlow(totals, inCats, outCats, maxIn = 8, maxOut = 15) {
  *   networth     { start, end, startMonth }, cada um com { accounts, investments, properties, debt, total }: no fim de
  *                dezembro do ano anterior (ou do primeiro mês com dados, startMonth, se for durante o ano e antes do último
  *                mês; senão null) e no fim do período (no ano atual, o de hoje)
+ *   growth       de onde veio a variação do património entre o start e o end do networth (netWorthGrowth); null sem os dois
  *   outCats, inCats  gastos e entradas por categoria, do maior para o menor: { category, amount, share (do total),
  *                prev (no mesmo período do ano anterior; null sem comparação), budget (o limite do ano: o orçamento por
  *                mês × 12 ou o orçamento por ano; só nos gastos) }
@@ -2099,6 +2223,7 @@ function yearSummary(year) {
     totals: totalsOf(txs), prev: prevTxs ? totalsOf(prevTxs) : null,
     months: monthRows,
     networth: { start: nwStart, end: nwAt(p.to), startMonth },
+    growth: netWorthGrowth(startMonth, p.to, s),
     outCats: cats('out'), inCats: cats('in'),
     investments: investmentPeriod(p),
     loans: { rows: loanRows, total: loanTotal },

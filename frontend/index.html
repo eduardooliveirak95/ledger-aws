@@ -271,7 +271,11 @@
       <div class="panel-header">
         <div class="panel-title">Evolução do património líquido</div>
         <!-- quanto terás daqui a uns anos (futureProjection no calc.js, futureModal no app.js) -->
-        <button class="btn" data-action="future">Simular o futuro</button>
+        <div class="panel-btns">
+          <!-- o que poupaste, o que os investimentos renderam, a dívida paga e os imóveis (netWorthGrowth, growthModal) -->
+          <button class="btn hidden" id="nw-growth" data-action="growth">De onde veio?</button>
+          <button class="btn" data-action="future">Simular o futuro</button>
+        </div>
       </div>
       <div class="panel-body">
         <div class="chart-box tall"><canvas id="chart-nw"></canvas></div>
@@ -328,6 +332,12 @@
       <div class="stat"><div class="stat-label">Gastos</div><div class="stat-value neg" id="mov-out">—</div><div class="stat-sub" id="mov-out-sub"></div><div class="stat-cmp" id="mov-out-cmp"></div></div>
       <div class="stat"><div class="stat-label">Saldo do período</div><div class="stat-value" id="mov-net">—</div><div class="stat-sub" id="mov-net-sub"></div><div class="stat-cmp" id="mov-net-cmp"></div></div>
       <div class="stat"><div class="stat-label">Taxa de poupança</div><div class="stat-value" id="mov-rate">—</div><div class="stat-sub" id="mov-rate-sub">do que entrou, quanto não foi gasto</div><div class="stat-cmp" id="mov-rate-cmp"></div></div>
+    </div>
+
+    <!-- As categorias que explicam a diferença para a média (monthReasons no calc.js); só num mês e se ele não foi normal -->
+    <div class="panel hidden" id="why-panel" style="margin-top:16px">
+      <div class="panel-header"><div><div class="panel-title" id="why-title"></div><div class="li-sub" id="why-sub"></div></div></div>
+      <div class="why-cols" id="why-body"></div>
     </div>
 
     <!-- Saldo previsto no fim do mês (monthForecast no calc.js); só no mês atual e se houver alguma coisa por vir -->
